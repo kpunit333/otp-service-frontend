@@ -31,10 +31,203 @@ import {
   Building2,
   Sparkles,
   Mail,
+  Phone,
+  MessageSquare,
   Lock,
   Zap,
 } from "lucide-react";
 import Link from "next/link";
+
+/**
+ * High-fidelity official WhatsApp brand SVG icon
+ */
+export function WhatsAppIcon({
+  size = 18,
+  color = "#25D366",
+  style,
+}: {
+  size?: number;
+  color?: string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      style={{ flexShrink: 0, color, ...style }}
+      aria-label="WhatsApp"
+    >
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2ZM12.05 20.15C10.57 20.15 9.12 19.76 7.85 19.01L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 14.99 3.8 13.47 3.8 11.91C3.8 7.37 7.5 3.67 12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.05 20.15ZM16.57 14.45C16.32 14.33 15.11 13.73 14.88 13.65C14.65 13.56 14.49 13.52 14.32 13.77C14.15 14.02 13.68 14.57 13.53 14.73C13.39 14.9 13.24 14.92 12.99 14.8C12.74 14.67 11.95 14.41 11.01 13.57C10.27 12.91 9.78 12.1 9.63 11.85C9.48 11.6 9.61 11.46 9.74 11.34C9.85 11.23 9.99 11.05 10.12 10.9C10.24 10.75 10.28 10.65 10.36 10.48C10.45 10.32 10.41 10.17 10.34 10.05C10.28 9.92 9.79 8.71 9.58 8.21C9.38 7.72 9.17 7.79 9.02 7.78C8.87 7.77 8.71 7.77 8.54 7.77C8.38 7.77 8.11 7.83 7.88 8.08C7.65 8.33 7 8.94 7 10.18C7 11.42 7.9 12.61 8.03 12.78C8.15 12.94 9.81 15.5 12.33 16.59C12.93 16.85 13.4 17 13.76 17.12C14.36 17.31 14.91 17.28 15.34 17.22C15.82 17.15 16.82 16.61 17.03 16.03C17.24 15.45 17.24 14.95 17.17 14.85C17.11 14.75 16.95 14.58 16.7 14.45H16.57Z" />
+    </svg>
+  );
+}
+
+export const PROJECT_CHANNELS = [
+  {
+    id: "WHATSAPP",
+    label: "WhatsApp",
+    badge: "Official Cloud API",
+    tagline: "Instant encrypted messaging with 99.8% open rates",
+    icon: WhatsAppIcon,
+    color: "#25D366",
+    bg: "rgba(37, 211, 102, 0.08)",
+    badgeBg: "rgba(37, 211, 102, 0.15)",
+    border: "rgba(37, 211, 102, 0.35)",
+    glow: "0 0 18px rgba(37, 211, 102, 0.18)",
+  },
+  {
+    id: "SMS",
+    label: "SMS Text",
+    badge: "Carrier GSM",
+    tagline: "High-priority direct cellular routing with carrier fallback",
+    icon: Phone,
+    color: "#10B981",
+    bg: "rgba(16, 185, 129, 0.08)",
+    badgeBg: "rgba(16, 185, 129, 0.15)",
+    border: "rgba(16, 185, 129, 0.35)",
+    glow: "0 0 18px rgba(16, 185, 129, 0.18)",
+  },
+  {
+    id: "EMAIL",
+    label: "Email",
+    badge: "SMTP / SES",
+    tagline: "Transactional HTML and plain-text token delivery",
+    icon: Mail,
+    color: "#06B6D4",
+    bg: "rgba(6, 182, 212, 0.08)",
+    badgeBg: "rgba(6, 182, 212, 0.15)",
+    border: "rgba(6, 182, 212, 0.35)",
+    glow: "0 0 18px rgba(6, 182, 212, 0.18)",
+  },
+] as const;
+
+interface DistributionChannelSelectorProps {
+  selectedChannels: string[];
+  onChange: (channels: string[]) => void;
+  helperText?: string;
+}
+
+export function DistributionChannelSelector({
+  selectedChannels,
+  onChange,
+  helperText,
+}: DistributionChannelSelectorProps) {
+  const isSelected = (id: string) => selectedChannels.includes(id);
+
+  const toggleChannel = (id: string) => {
+    if (isSelected(id)) {
+      onChange(selectedChannels.filter((c) => c !== id));
+    } else {
+      onChange([...selectedChannels, id]);
+    }
+  };
+
+  const selectAll = () => onChange(["WHATSAPP", "SMS", "EMAIL"]);
+  const clearAll = () => onChange([]);
+
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: "0.35rem",
+        }}
+      >
+        <label
+          style={{
+            fontSize: "0.825rem",
+            fontWeight: 600,
+            color: "var(--text-secondary)",
+            margin: 0,
+          }}
+        >
+          Distribution Channels
+        </label>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.72rem" }}>
+          <button
+            type="button"
+            onClick={selectAll}
+            style={{
+              background: "none",
+              border: "none",
+              color: "var(--accent-cyan)",
+              cursor: "pointer",
+              padding: "0 2px",
+              fontWeight: 600,
+            }}
+          >
+            All
+          </button>
+          <span style={{ color: "var(--text-muted)", opacity: 0.4 }}>•</span>
+          <button
+            type="button"
+            onClick={clearAll}
+            style={{
+              background: "none",
+              border: "none",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+              padding: "0 2px",
+            }}
+          >
+            None
+          </button>
+        </div>
+      </div>
+
+      {/* Minimal, compact 3-column pill row */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.45rem" }}>
+        {PROJECT_CHANNELS.map((ch) => {
+          const active = isSelected(ch.id);
+          const IconComp = ch.icon;
+
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => toggleChannel(ch.id)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.45rem",
+                height: "36px",
+                padding: "0 0.65rem",
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: active ? ch.bg : "rgba(255, 255, 255, 0.02)",
+                border: active
+                  ? `1px solid ${ch.color}`
+                  : "1px solid var(--border-medium)",
+                color: active ? "var(--text-main)" : "var(--text-muted)",
+                cursor: "pointer",
+                fontSize: "0.8rem",
+                fontWeight: active ? 600 : 500,
+                transition: "all 0.15s ease",
+                whiteSpace: "nowrap",
+                userSelect: "none",
+              }}
+            >
+              <IconComp size={15} color={active ? ch.color : "var(--text-muted)"} />
+              <span>{ch.label}</span>
+              {active && <Check size={12} color={ch.color} style={{ marginLeft: "auto" }} strokeWidth={2.5} />}
+            </button>
+          );
+        })}
+      </div>
+
+      {helperText && (
+        <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", margin: "0.3rem 0 0" }}>
+          {helperText}
+        </p>
+      )}
+    </div>
+  );
+}
+
 
 export function ProjectList() {
   const { user } = useAuth();
@@ -59,7 +252,7 @@ export function ProjectList() {
     email: "",
     password: "",
     description: "",
-    // status: "Active",
+    channels: ["EMAIL", "SMS", "WHATSAPP"],
   });
   const [isSubmittingCreate, setIsSubmittingCreate] = useState<boolean>(false);
 
@@ -70,6 +263,7 @@ export function ProjectList() {
     name: "",
     description: "",
     status: "Active",
+    channels: [],
   });
   const [isSubmittingEdit, setIsSubmittingEdit] = useState<boolean>(false);
 
@@ -85,7 +279,7 @@ export function ProjectList() {
       email: user?.email || "",
       password: "",
       description: "",
-      // status: "Active",
+      channels: ["EMAIL", "SMS", "WHATSAPP"],
     });
     setIsCreateOpen(true);
   };
@@ -167,12 +361,12 @@ export function ProjectList() {
         email: createForm.email.trim(),
         password: createForm.password,
         description: createForm.description?.trim() || "",
-        // status: createForm.status || "Active",
+        channels: createForm.channels || [],
       });
 
       showToast(`Project '${created.name || createForm.name}' created successfully`, "success", "Project Provisioned");
       setIsCreateOpen(false);
-      setCreateForm({ name: "", email: user?.email || "", password: "", description: "" });
+      setCreateForm({ name: "", email: user?.email || "", password: "", description: "", channels: ["EMAIL", "SMS", "WHATSAPP"] });
       loadProjects(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to create project";
@@ -195,6 +389,7 @@ export function ProjectList() {
         name: editForm.name?.trim(),
         description: editForm.description?.trim(),
         status: editForm.status,
+        channels: editForm.channels || [],
       });
 
       // Optimistically update project in state
@@ -206,6 +401,7 @@ export function ProjectList() {
               name: editForm.name?.trim() || item.name,
               description: editForm.description?.trim(),
               status: editForm.status || item.status,
+              channels: editForm.channels || [],
               updatedAt: new Date().toISOString(),
             }
             : item
@@ -254,7 +450,8 @@ export function ProjectList() {
         (item.name || "").toLowerCase().includes(q) ||
         (item.code || "").toLowerCase().includes(q) ||
         (item.email || "").toLowerCase().includes(q) ||
-        (item.description || "").toLowerCase().includes(q);
+        (item.description || "").toLowerCase().includes(q) ||
+        (item.channels || []).some((c) => c.toLowerCase().includes(q));
 
       const matchesStatus =
         statusFilter === "ALL" ||
@@ -360,20 +557,20 @@ export function ProjectList() {
         <Table>
           <TableHead>
             <TableRow>
-              {/* <TableHeader style={{ width: "22%" }}>Project & Contact</TableHeader> */}
-              <TableHeader style={{ width: "22%" }}>Project</TableHeader>
-              <TableHeader style={{ width: "15%" }}>Project Code</TableHeader>
-              <TableHeader style={{ width: "18%" }}>Secret Key</TableHeader>
-              <TableHeader style={{ width: "10%" }}>Status</TableHeader>
-              <TableHeader style={{ width: "18%" }}>Description</TableHeader>
-              <TableHeader style={{ width: "11%", whiteSpace: "nowrap" }}>Created Date</TableHeader>
-              <TableHeader style={{ width: "6%", textAlign: "right" }}>Actions</TableHeader>
+              <TableHeader style={{ width: "20%" }}>Project</TableHeader>
+              <TableHeader style={{ width: "13%" }}>Project Code</TableHeader>
+              <TableHeader style={{ width: "15%" }}>Secret Key</TableHeader>
+              <TableHeader style={{ width: "10%", whiteSpace: "nowrap" }}>Channels</TableHeader>
+              <TableHeader style={{ width: "9%" }}>Status</TableHeader>
+              <TableHeader style={{ width: "19%" }}>Description</TableHeader>
+              <TableHeader style={{ width: "9%", whiteSpace: "nowrap" }}>Created Date</TableHeader>
+              <TableHeader style={{ width: "5%", textAlign: "right" }}>Actions</TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={7} style={{ textAlign: "center", padding: "3rem" }}>
+                <TableCell colSpan={8} style={{ textAlign: "center", padding: "3rem" }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
                     <RefreshCw size={24} className="animate-spin" color="var(--primary)" />
                     <span style={{ fontSize: "0.9rem", color: "var(--text-secondary)" }}>
@@ -384,7 +581,7 @@ export function ProjectList() {
               </TableRow>
             ) : filteredProjects.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} style={{ textAlign: "center", padding: "3.5rem 1rem" }}>
+                <TableCell colSpan={8} style={{ textAlign: "center", padding: "3.5rem 1rem" }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.85rem", maxWidth: "420px", margin: "0 auto" }}>
                     <div
                       style={{
@@ -533,6 +730,43 @@ export function ProjectList() {
                       </div>
                     </TableCell>
 
+                    {/* Distribution Channels */}
+                    <TableCell style={{ whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                        {project.channels && project.channels.length > 0 ? (
+                          project.channels.map((ch) => {
+                            const upper = ch.toUpperCase();
+                            const meta = PROJECT_CHANNELS.find((c) => c.id === upper);
+                            const IconComponent = meta?.icon;
+                            return (
+                              <span
+                                key={ch}
+                                title={meta?.label || ch}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: "24px",
+                                  height: "24px",
+                                  borderRadius: "6px",
+                                  backgroundColor: meta?.bg || "rgba(255, 255, 255, 0.04)",
+                                  border: `1px solid ${meta?.border || "var(--border-subtle)"}`,
+                                  color: meta?.color || "var(--text-secondary)",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {IconComponent && <IconComponent size={13} color={meta?.color} />}
+                              </span>
+                            );
+                          })
+                        ) : (
+                          <span style={{ fontSize: "0.85rem", color: "var(--text-muted)", paddingLeft: "0.2rem" }}>
+                            —
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+
                     {/* Status */}
                     <TableCell>{getStatusBadge(project.status)}</TableCell>
 
@@ -590,6 +824,7 @@ export function ProjectList() {
                               name: project.name,
                               description: project.description || "",
                               status: project.status || "Active",
+                              channels: project.channels ? [...project.channels] : [],
                             });
                             setIsEditOpen(true);
                           }}
@@ -625,10 +860,11 @@ export function ProjectList() {
         isOpen={isCreateOpen}
         onClose={() => !isSubmittingCreate && setIsCreateOpen(false)}
         title="Provision New Project"
+        maxWidth="500px"
       >
-        <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem", padding: "1.25rem" }}>
+        <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Project Name *
             </label>
             <Input
@@ -641,7 +877,7 @@ export function ProjectList() {
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Project Admin Email *
             </label>
             <Input
@@ -651,12 +887,11 @@ export function ProjectList() {
               value={createForm.email}
               onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
               leftIcon={<Mail size={16} />}
-              helperText="Administrative contact for project alerts"
             />
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Project Password *
             </label>
             <Input
@@ -666,33 +901,38 @@ export function ProjectList() {
               value={createForm.password}
               onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
               leftIcon={<Lock size={16} />}
-              helperText="Credentials for project verification and authentication"
             />
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Description
             </label>
             <textarea
               placeholder="Brief details about what this project or microservice does..."
               value={createForm.description}
               onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-              rows={3}
+              rows={2}
               style={{
                 width: "100%",
-                padding: "0.75rem",
+                padding: "0.6rem 0.75rem",
                 borderRadius: "var(--radius-md)",
                 backgroundColor: "var(--bg-app)",
                 border: "1px solid var(--border-medium)",
                 color: "var(--text-main)",
-                fontSize: "0.875rem",
+                fontSize: "0.85rem",
                 fontFamily: "var(--font-sans)",
                 outline: "none",
                 resize: "vertical",
               }}
             />
           </div>
+
+          {/* Minimal Distribution Channels Selector */}
+          <DistributionChannelSelector
+            selectedChannels={createForm.channels || []}
+            onChange={(channels) => setCreateForm({ ...createForm, channels })}
+          />
 
           {/* <div>
             <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
@@ -745,10 +985,11 @@ export function ProjectList() {
         isOpen={isEditOpen}
         onClose={() => !isSubmittingEdit && setIsEditOpen(false)}
         title={`Edit Project: ${editingProject?.name || ""}`}
+        maxWidth="500px"
       >
-        <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem", padding: "1.25rem" }}>
+        <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Project Code
             </label>
             <Input
@@ -759,7 +1000,7 @@ export function ProjectList() {
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Project Name *
             </label>
             <Input
@@ -770,21 +1011,21 @@ export function ProjectList() {
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Description
             </label>
             <textarea
               value={editForm.description || ""}
               onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-              rows={3}
+              rows={2}
               style={{
                 width: "100%",
-                padding: "0.75rem",
+                padding: "0.6rem 0.75rem",
                 borderRadius: "var(--radius-md)",
                 backgroundColor: "var(--bg-app)",
                 border: "1px solid var(--border-medium)",
                 color: "var(--text-main)",
-                fontSize: "0.875rem",
+                fontSize: "0.85rem",
                 fontFamily: "var(--font-sans)",
                 outline: "none",
                 resize: "vertical",
@@ -793,7 +1034,7 @@ export function ProjectList() {
           </div>
 
           <div>
-            <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
+            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
               Status
             </label>
             <select
@@ -801,13 +1042,13 @@ export function ProjectList() {
               onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
               style={{
                 width: "100%",
-                height: "42px",
+                height: "38px",
                 padding: "0 0.75rem",
                 borderRadius: "var(--radius-md)",
                 backgroundColor: "var(--bg-app)",
                 border: "1px solid var(--border-medium)",
                 color: "var(--text-main)",
-                fontSize: "0.875rem",
+                fontSize: "0.85rem",
                 fontFamily: "var(--font-sans)",
                 outline: "none",
               }}
@@ -817,6 +1058,12 @@ export function ProjectList() {
               <option value="Suspended">Suspended</option>
             </select>
           </div>
+
+          {/* Minimal Distribution Channels Selector */}
+          <DistributionChannelSelector
+            selectedChannels={editForm.channels || []}
+            onChange={(channels) => setEditForm({ ...editForm, channels })}
+          />
 
           <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
             <Button

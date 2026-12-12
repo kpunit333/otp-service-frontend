@@ -1168,3 +1168,41 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
   transform: scale(1.2);
   color: #fef08a;
 }
+
+/* Distribution Channel Selection Cards */
+.channel-selection-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  outline: none;
+}
+
+.channel-selection-card:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.channel-selection-card:active {
+  transform: translateY(0px) scale(0.995);
+}
+
+.channel-quick-btn {
+  background: none;
+  border: none;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.channel-quick-btn:hover {
+  text-decoration: underline;
+  filter: brightness(1.2);
+}

@@ -1,68 +1,20 @@
 import { API_ENDPOINTS } from "@/constants/api";
-import { STORAGE_KEYS } from "@/constants/storage";
+import { requestWithAuth } from "@/lib/auth-refresh";
 import { Project, CreateProjectPayload, UpdateProjectPayload } from "@/types/project";
 
 /**
  * Service for communicating with the Organization Project Service API on the real API server
  */
 class ProjectService {
-  private getAuthHeaders(): HeadersInit {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    };
-
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-    }
-
-    return headers;
-  }
-
   private async request<T>(
     url: string,
     options: RequestInit = {}
   ): Promise<T> {
-    const headers = { ...this.getAuthHeaders(), ...options.headers };
-
-    const response = await fetch(url, {
+    return requestWithAuth<T>(url, {
       ...options,
-      headers,
+      unwrapData: true,
+      errorPrefix: "Project Service API error",
     });
-
-    const contentType = response.headers.get("content-type") || "";
-    let parsedData: unknown = null;
-
-    if (contentType.includes("application/json")) {
-      parsedData = await response.json();
-    } else {
-      const text = await response.text();
-      try {
-        parsedData = JSON.parse(text);
-      } catch {
-        parsedData = text;
-      }
-    }
-
-    if (!response.ok) {
-      const errorMsg =
-        typeof parsedData === "object" && parsedData !== null && "message" in parsedData
-          ? String((parsedData as { message: unknown }).message)
-          : typeof parsedData === "string" && parsedData.length > 0
-          ? parsedData
-          : `Project Service API error: ${response.status} ${response.statusText}`;
-      throw new Error(errorMsg);
-    }
-
-    // Handle common Spring Boot response wrappers: { data: ... } or direct data
-    if (typeof parsedData === "object" && parsedData !== null && "data" in parsedData) {
-      return (parsedData as { data: T }).data;
-    }
-
-    return parsedData as T;
   }
 
   /**
@@ -87,6 +39,18 @@ class ProjectService {
 
     return rawList.map((item) => {
       const p = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
+
+      let channels: string[] = [];
+      if (Array.isArray(p.channels)) {
+        channels = p.channels.map(String).map((c) => c.toUpperCase());
+      } else if (Array.isArray(p.channel)) {
+        channels = p.channel.map(String).map((c) => c.toUpperCase());
+      } else if (typeof p.channels === "string" && p.channels.trim()) {
+        channels = p.channels.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+      } else if (typeof p.channel === "string" && p.channel.trim()) {
+        channels = p.channel.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+      }
+
       return {
         code: String(p.code || ""),
         name: String(p.name || ""),
@@ -96,6 +60,7 @@ class ProjectService {
         description: p.description ? String(p.description) : "",
         createdAt: String(p.createdAt || new Date().toISOString()),
         expireAt: p.expireAt ? String(p.expireAt) : undefined,
+        channels,
       };
     });
   }
@@ -105,11 +70,12 @@ class ProjectService {
    */
   async createProject(organizationCode: string, payload: CreateProjectPayload): Promise<Project> {
     const url = API_ENDPOINTS.ORGANIZATION_PROJECTS(organizationCode);
-    const body = {
+    const body: Record<string, unknown> = {
       name: payload.name.trim(),
       password: payload.password,
       email: payload.email.trim(),
       description: payload.description ? payload.description.trim() : "",
+      channels: Array.isArray(payload.channels) ? payload.channels : [],
     };
     return this.request<Project>(url, {
       method: "POST",
@@ -126,9 +92,16 @@ class ProjectService {
     payload: UpdateProjectPayload
   ): Promise<Project> {
     const url = API_ENDPOINTS.ORGANIZATION_PROJECT_DETAIL(organizationCode, projectCode);
+    const body: Record<string, unknown> = {
+      ...(payload.name !== undefined ? { name: payload.name.trim() } : {}),
+      ...(payload.description !== undefined ? { description: payload.description.trim() } : {}),
+      ...(payload.status !== undefined ? { status: payload.status } : {}),
+      ...(payload.email !== undefined ? { email: payload.email.trim() } : {}),
+      ...(payload.channels !== undefined ? { channels: payload.channels } : {}),
+    };
     return this.request<Project>(url, {
       method: "PATCH",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
   }
 

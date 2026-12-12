@@ -47,6 +47,9 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
         style={{
           width: "100%",
           maxWidth,
+          maxHeight: "90vh",
+          display: "flex",
+          flexDirection: "column",
           backgroundColor: "var(--bg-surface)",
           border: "1px solid var(--border-medium)",
           borderRadius: "var(--radius-lg)",
@@ -61,11 +64,12 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "1.25rem 1rem",
+            padding: "1rem 1.25rem",
             borderBottom: "1px solid var(--border-subtle)",
+            flexShrink: 0,
           }}
         >
-          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-main)" }}>
+          <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-main)" }}>
             {title}
           </h3>
           <button
@@ -77,7 +81,7 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
           </button>
         </div>
 
-        <div style={{ padding: "1rem" }}>{children}</div>
+        <div style={{ padding: "0.5rem 0", overflowY: "auto", flex: 1 }}>{children}</div>
       </div>
     </div>
   );

@@ -1,10 +1,12 @@
 import { ApiResponse } from "@/types/api";
+import { fetchWithAuth } from "@/lib/auth-refresh";
 
 export interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   params?: Record<string, string | number | boolean | undefined>;
   timeoutMs?: number;
   retries?: number;
+  skipAuthRefresh?: boolean;
 }
 
 export class ApiError extends Error {
@@ -34,6 +36,7 @@ export async function apiClient<T = unknown>(
     params,
     timeoutMs = 10000,
     retries = 1,
+    skipAuthRefresh = false,
     headers: customHeaders,
     ...fetchOptions
   } = options;
@@ -67,8 +70,9 @@ export async function apiClient<T = unknown>(
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithAuth(url, {
         ...fetchOptions,
+        skipAuthRefresh,
         headers: {
           ...defaultHeaders,
           ...customHeaders,

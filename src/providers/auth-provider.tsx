@@ -3,6 +3,16 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { STORAGE_KEYS } from "@/constants/storage";
 import { authService } from "@/features/auth/services/auth-service";
+import {
+  AUTH_SESSION_EXPIRED_EVENT,
+  clearStoredAuthSession,
+  clearStoredRefreshToken,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  isAuthTokenValid,
+  refreshAccessToken,
+  setStoredAuthTokens,
+} from "@/lib/auth-refresh";
 
 export interface User {
   id?: number | string;
@@ -34,30 +44,98 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore stored session upon mount
+  // Restore stored session upon mount only when a valid auth token exists (or can be refreshed)
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.USER_SESSION);
-      const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+    let isMounted = true;
 
-      if (stored) {
+    async function restoreSession() {
+      try {
+        const stored = localStorage.getItem(STORAGE_KEYS.USER_SESSION);
+        const token = getStoredAccessToken();
+        const refreshToken = getStoredRefreshToken();
+
+        if (!stored) {
+          if (token || refreshToken) {
+            clearStoredAuthSession({ emitEvent: false });
+          }
+          if (isMounted) setUser(null);
+          return;
+        }
+
+        let parsedUser: User | null = null;
         try {
           const parsed = JSON.parse(stored);
-          setUser(parsed);
+          if (parsed && typeof parsed === "object") {
+            parsedUser = parsed as User;
+          }
         } catch {
+          parsedUser = null;
+        }
+
+        if (!parsedUser) {
+          clearStoredAuthSession({ emitEvent: false });
+          if (isMounted) setUser(null);
+          return;
+        }
+
+        if (isAuthTokenValid(token)) {
+          setStoredAuthTokens(token, refreshToken);
+          if (isMounted) setUser(parsedUser);
+          return;
+        }
+
+        if (refreshToken) {
+          const refreshedToken = await refreshAccessToken();
+          if (isAuthTokenValid(refreshedToken)) {
+            if (isMounted) setUser(parsedUser);
+            return;
+          }
+        }
+
+        clearStoredAuthSession({ emitEvent: false });
+        if (isMounted) setUser(null);
+      } catch (e) {
+        console.error("Failed to restore auth session:", e);
+        clearStoredAuthSession({ emitEvent: false });
+        if (isMounted) setUser(null);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    void restoreSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Clear React session state when token refresh fails or auth storage is cleared
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null);
+    };
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (
+        event.key === STORAGE_KEYS.AUTH_TOKEN ||
+        event.key === STORAGE_KEYS.USER_SESSION ||
+        event.key === null
+      ) {
+        const currentToken = getStoredAccessToken();
+        const currentSession = localStorage.getItem(STORAGE_KEYS.USER_SESSION);
+        if (!isAuthTokenValid(currentToken) || !currentSession) {
           setUser(null);
         }
       }
+    };
 
-      if (token && typeof document !== "undefined") {
-        document.cookie = `${STORAGE_KEYS.AUTH_TOKEN}=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
-      }
-    } catch (e) {
-      console.error("Failed to restore auth session:", e);
-      setUser(null);
-    } finally {
-      setIsLoading(false);
-    }
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
+    window.addEventListener("storage", handleStorageChange);
+    return () => {
+      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
+      window.removeEventListener("storage", handleStorageChange);
+    };
   }, []);
 
   const login = useCallback(async (identifier: string, password: string) => {
@@ -65,22 +143,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await authService.authenticate({ identifier, password });
 
-      if (res.success && res.user) {
+      if (res.success && res.user && isAuthTokenValid(res.token)) {
         setUser(res.user);
         localStorage.setItem(STORAGE_KEYS.USER_SESSION, JSON.stringify(res.user));
         if (typeof document !== "undefined") {
           document.cookie = `${STORAGE_KEYS.USER_SESSION}=${encodeURIComponent(JSON.stringify(res.user))}; path=/; max-age=604800; SameSite=Lax`;
         }
-        if (res.token) {
-          localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, res.token);
-          if (typeof document !== "undefined") {
-            document.cookie = `${STORAGE_KEYS.AUTH_TOKEN}=${encodeURIComponent(res.token)}; path=/; max-age=604800; SameSite=Lax`;
-          }
+        setStoredAuthTokens(res.token, res.refreshToken);
+        if (!res.refreshToken) {
+          clearStoredRefreshToken();
         }
         return { success: true, message: res.message };
       }
 
-      return { success: false, error: res.error || "Authentication failed" };
+      clearStoredAuthSession({ emitEvent: false });
+      setUser(null);
+      return {
+        success: false,
+        error: res.error || "Authentication failed: missing valid access token",
+      };
     } finally {
       setIsLoading(false);
     }
@@ -107,12 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     setUser(null);
-    localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
-    localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (typeof document !== "undefined") {
-      document.cookie = `${STORAGE_KEYS.AUTH_TOKEN}=; path=/; max-age=0; SameSite=Lax`;
-      document.cookie = `${STORAGE_KEYS.USER_SESSION}=; path=/; max-age=0; SameSite=Lax`;
-    }
+    clearStoredAuthSession({ emitEvent: false });
   }, []);
 
   return (

@@ -1,5 +1,5 @@
 import { API_ENDPOINTS } from "@/constants/api";
-import { STORAGE_KEYS } from "@/constants/storage";
+import { requestWithAuth } from "@/lib/auth-refresh";
 import {
   Purpose,
   CreatePurposePayload,
@@ -10,65 +10,15 @@ import {
  * Service for communicating with the Organization Purpose Service API on the real API server
  */
 class PurposeService {
-  private getAuthHeaders(): HeadersInit {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    };
-
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-    }
-
-    return headers;
-  }
-
   private async request<T>(
     url: string,
     options: RequestInit = {}
   ): Promise<T> {
-    const headers = { ...this.getAuthHeaders(), ...options.headers };
-
-    const response = await fetch(url, {
+    return requestWithAuth<T>(url, {
       ...options,
-      headers,
+      unwrapData: true,
+      errorPrefix: "Purpose Service API error",
     });
-
-    const contentType = response.headers.get("content-type") || "";
-    let parsedData: unknown = null;
-
-    if (contentType.includes("application/json")) {
-      parsedData = await response.json();
-    } else {
-      const text = await response.text();
-      try {
-        parsedData = JSON.parse(text);
-      } catch {
-        parsedData = text;
-      }
-    }
-
-    if (!response.ok) {
-      const errorMsg =
-        typeof parsedData === "object" && parsedData !== null && "message" in parsedData
-          ? String((parsedData as { message: unknown }).message)
-          : typeof parsedData === "string" && parsedData.length > 0
-          ? parsedData
-          : `Purpose Service API error: ${response.status} ${response.statusText}`;
-      const err = new Error(errorMsg);
-      (err as unknown as { status: number }).status = response.status;
-      throw err;
-    }
-
-    // Handle standard Spring Boot response wrappers: { data: ..., message: ..., success: true }
-    if (typeof parsedData === "object" && parsedData !== null && "data" in parsedData) {
-      return (parsedData as { data: T }).data;
-    }
-
-    return parsedData as T;
   }
 
   /**

@@ -25,6 +25,7 @@ export const API_ENDPOINTS = {
   // Real Organization & Authentication Service Endpoints
   ORGANIZATION_CREATE: `${BACKEND_BASE_URL}/api/organizations/v1/organization`,
   ORGANIZATION_LOGIN: `${BACKEND_BASE_URL}/api/auth/o/login`,
+  AUTH_REFRESH: `${BACKEND_BASE_URL}/api/auth/refresh`,
 
   // Real Project Service Endpoints
   ORGANIZATION_PROJECTS: (orgCode: string) =>

@@ -10,6 +10,7 @@ export interface Project {
   description?: string;
   createdAt: string;
   expireAt?: string;
+  channels?: string[];
 }
 
 export interface CreateProjectPayload {
@@ -17,6 +18,7 @@ export interface CreateProjectPayload {
   email: string;
   password: string;
   description?: string;
+  channels?: string[];
   // status?: string;
 }
 
@@ -25,5 +27,6 @@ export interface UpdateProjectPayload {
   email?: string;
   description?: string;
   status?: string;
+  channels?: string[];
 }
 

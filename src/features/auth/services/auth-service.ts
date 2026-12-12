@@ -7,6 +7,7 @@ import {
 } from "../types/auth";
 import { User } from "@/providers/auth-provider";
 import { API_ENDPOINTS } from "@/constants/api";
+import { extractTokenFields, isAuthTokenValid } from "@/lib/auth-refresh";
 
 export const authService = {
   /**
@@ -14,7 +15,14 @@ export const authService = {
    */
   async authenticate(
     data: LoginFormData
-  ): Promise<{ success: boolean; user?: User; token?: string; error?: string; message?: string }> {
+  ): Promise<{
+    success: boolean;
+    user?: User;
+    token?: string;
+    refreshToken?: string;
+    error?: string;
+    message?: string;
+  }> {
     const rawIdentifier = (data.identifier || data.name || "").trim();
     const isEmail = rawIdentifier.includes("@");
 
@@ -60,7 +68,14 @@ export const authService = {
         };
       }
 
-      const accessToken = resJson.data?.accessToken || resJson.data?.token;
+      const { accessToken, refreshToken } = extractTokenFields(resJson);
+      if (!isAuthTokenValid(accessToken)) {
+        return {
+          success: false,
+          error: "Authentication failed: server did not return a valid access token.",
+        };
+      }
+
       const rawUser =
         resJson.data?.user ||
         (resJson.data as unknown as Record<string, unknown>) ||
@@ -89,7 +104,8 @@ export const authService = {
       return {
         success: true,
         user,
-        token: accessToken,
+        token: accessToken ?? undefined,
+        refreshToken: refreshToken ?? undefined,
         message: resJson.message || "Organization login successful",
       };
     } catch (err: unknown) {

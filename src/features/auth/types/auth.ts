@@ -57,6 +57,27 @@ export interface OrganizationLoginResponse {
   timestamp?: string;
 }
 
+export interface RefreshTokenRequest {
+  refreshToken: string;
+}
+
+export interface RefreshTokenResponse {
+  data?: {
+    accessToken?: string;
+    token?: string;
+    refreshToken?: string;
+    tokenType?: string;
+    expiresIn?: number;
+    [key: string]: unknown;
+  } | null;
+  accessToken?: string;
+  token?: string;
+  refreshToken?: string;
+  message?: string;
+  success?: boolean;
+  timestamp?: string;
+}
+
 export interface LoginFormData {
   identifier?: string; // Organization code or email
   name?: string; // Backward compatibility alias
