@@ -8,6 +8,9 @@
     "dev:staging": "node ./scripts/switch-env.js dev --configuration=staging",
     "dev:production": "node ./scripts/switch-env.js dev --configuration=prod",
     "build": "node ./scripts/switch-env.js build",
+    "build:development": "node ./scripts/switch-env.js build --configuration=dev",
+    "build:staging": "node ./scripts/switch-env.js build --configuration=staging",
+    "build:production": "node ./scripts/switch-env.js build --configuration=prod",
     "start": "node ./scripts/switch-env.js start",
     "switch-env": "node ./scripts/switch-env.js",
     "lint": "next lint"

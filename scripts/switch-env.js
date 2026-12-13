@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require("fs");
 const path = require("path");
 const { spawn, execSync } = require("child_process");
@@ -9,7 +10,7 @@ const NEXT_COMMANDS = new Set(["dev", "build", "start", "lint", "info", "telemet
  * 'dev' | 'staging' | 'prod'
  */
 function normalizeConfiguration(config) {
-  if (!config) return "";
+  if (!config) return "local";
   const lower = config.toLowerCase().trim();
   // if (lower === "dev" || lower === "development" || lower === "local") {
   //   return "dev";
