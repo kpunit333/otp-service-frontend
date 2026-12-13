@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +10,13 @@ import { useOtp } from "../hooks/use-otp";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/providers/toast-provider";
 import { useClipboard } from "@/hooks/use-clipboard";
-import { OtpChannel } from "@/types/otp";
+import { OtpChannel, OtpDispatchMode } from "@/types/otp";
 import { Project } from "@/types/project";
 import { Purpose } from "@/types/purpose";
+import {
+  buildOtpGenerateRequestBody,
+  buildOtpVerifyRequestBody,
+} from "../services/otp-service";
 import { projectService } from "@/features/projects/services/project-service";
 import { purposeService } from "@/features/purposes/services/purpose-service";
 import {
@@ -47,33 +50,110 @@ const AVAILABLE_CHANNELS: { id: OtpChannel; label: string; icon: React.ElementTy
   { id: "WHATSAPP", label: "WhatsApp", icon: MessageSquare },
 ];
 
-function OtpSimulatorContent() {
+export interface OtpSimulatorInitialParams {
+  secretKey?: string;
+  projectCode?: string;
+  purposeId?: string;
+  userId?: string;
+}
+
+export interface OtpSimulatorProps {
+  initialProjects?: Project[];
+  initialPurposes?: Purpose[];
+  initialOrgCode?: string;
+  hasInitialData?: boolean;
+  initialSearchParams?: OtpSimulatorInitialParams;
+}
+
+function resolveInitialSelection(
+  projects: Project[],
+  purposes: Purpose[],
+  params?: OtpSimulatorInitialParams
+) {
+  const urlSecret = params?.secretKey || "";
+  const urlProject = params?.projectCode || "";
+  const urlPurpose = params?.purposeId || "";
+  const urlUser = params?.userId || "";
+
+  let selectedProjectCode = "";
+  let secretKey = "";
+
+  if (urlProject) {
+    selectedProjectCode = urlProject;
+    const found = projects.find((p) => p.code === urlProject);
+    secretKey = found?.secretKey || urlSecret || "";
+  } else if (urlSecret) {
+    secretKey = urlSecret;
+    const found = projects.find((p) => p.secretKey === urlSecret);
+    selectedProjectCode = found ? found.code : "custom";
+  } else if (projects.length > 0) {
+    selectedProjectCode = projects[0].code;
+    secretKey = projects[0].secretKey || "";
+  }
+
+  let selectedPurposeCode = "";
+  let purposeId = "";
+
+  if (urlPurpose) {
+    selectedPurposeCode = urlPurpose;
+    purposeId = urlPurpose;
+  } else if (purposes.length > 0) {
+    selectedPurposeCode = purposes[0].code;
+    purposeId = purposes[0].id || purposes[0].code;
+  }
+
+  return {
+    selectedProjectCode,
+    secretKey,
+    selectedPurposeCode,
+    purposeId,
+    userId: urlUser || "user_1001",
+    userEmail: urlUser.includes("@") ? urlUser : "",
+    countryCode: "+1",
+    phone: urlUser && !urlUser.includes("@") ? urlUser : "5553492810",
+    whatsapp: "",
+  };
+}
+
+export function OtpSimulator({
+  initialProjects = [],
+  initialPurposes = [],
+  initialOrgCode = "",
+  hasInitialData = false,
+  initialSearchParams,
+}: OtpSimulatorProps) {
   const { user } = useAuth();
-  const searchParams = useSearchParams();
   const { showToast } = useToast();
   const { copy, isCopied } = useClipboard();
 
-  const orgCode = user?.code || "";
+  const orgCode = user?.code || initialOrgCode || "";
+  const initialSelection = resolveInitialSelection(initialProjects, initialPurposes, initialSearchParams);
 
   // Data from Project and Purpose tables
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [purposes, setPurposes] = useState<Purpose[]>([]);
-  const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(true);
+  const [projects, setProjects] = useState<Project[]>(initialProjects);
+  const [purposes, setPurposes] = useState<Purpose[]>(initialPurposes);
+  const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(false);
+  const skipInitialFetchRef = useRef<boolean>(hasInitialData);
 
   // Form states for Generate OTP
-  const [selectedProjectCode, setSelectedProjectCode] = useState<string>("");
-  const [secretKey, setSecretKey] = useState<string>("");
+  const [selectedProjectCode, setSelectedProjectCode] = useState<string>(initialSelection.selectedProjectCode);
+  const [secretKey, setSecretKey] = useState<string>(initialSelection.secretKey);
   const [isSecretRevealed, setIsSecretRevealed] = useState<boolean>(false);
 
-  const [selectedPurposeCode, setSelectedPurposeCode] = useState<string>("");
-  const [purposeId, setPurposeId] = useState<string>("");
+  const [selectedPurposeCode, setSelectedPurposeCode] = useState<string>(initialSelection.selectedPurposeCode);
+  const [purposeId, setPurposeId] = useState<string>(initialSelection.purposeId);
 
-  const [userId, setUserId] = useState<string>("+1 (555) 349-2810");
+  const [userId, setUserId] = useState<string>(initialSelection.userId);
+  const [userEmail, setUserEmail] = useState<string>(initialSelection.userEmail);
+  const [countryCode, setCountryCode] = useState<string>(initialSelection.countryCode);
+  const [phone, setPhone] = useState<string>(initialSelection.phone);
+  const [whatsapp, setWhatsapp] = useState<string>(initialSelection.whatsapp);
+  const [dispatchMode, setDispatchMode] = useState<OtpDispatchMode | "">("");
   const [channels, setChannels] = useState<OtpChannel[]>(["SMS", "EMAIL", "WHATSAPP"]);
 
   // Form states for Verify OTP
-  const [verifySecretKey, setVerifySecretKey] = useState<string>("");
-  const [verifyUserId, setVerifyUserId] = useState<string>("");
+  const [verifySecretKey, setVerifySecretKey] = useState<string>(initialSelection.secretKey);
+  const [verifyUserId, setVerifyUserId] = useState<string>(initialSelection.userId);
   const [code, setCode] = useState<string>("");
 
   // Inspect payload toggle
@@ -92,8 +172,17 @@ function OtpSimulatorContent() {
     reset,
   } = useOtp();
 
-  // Load projects and purposes on mount or organization change
+  // Load projects and purposes on mount or organization change (skipped if hydrated from SSR)
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
+
+    if (!orgCode) {
+      return;
+    }
+
     let isMounted = true;
 
     async function loadMetadata() {
@@ -115,48 +204,27 @@ function OtpSimulatorContent() {
         setProjects(projectList);
         setPurposes(purposeList);
 
-        // Check URL parameters for pre-selected project or purpose
-        const urlSecret = searchParams?.get("secretKey") || "";
-        const urlProject = searchParams?.get("projectCode") || "";
-        const urlPurpose = searchParams?.get("purposeId") || "";
-        const urlUser = searchParams?.get("userId") || "";
-
-        if (urlUser) {
-          setUserId(urlUser);
+        let effectiveParams = initialSearchParams;
+        if (!effectiveParams && typeof window !== "undefined" && window.location.search) {
+          const sp = new URLSearchParams(window.location.search);
+          effectiveParams = {
+            secretKey: sp.get("secretKey") || undefined,
+            projectCode: sp.get("projectCode") || undefined,
+            purposeId: sp.get("purposeId") || undefined,
+            userId: sp.get("userId") || undefined,
+          };
         }
 
-        // Set Project selection
-        if (urlProject) {
-          setSelectedProjectCode(urlProject);
-          const found = projectList.find((p) => p.code === urlProject);
-          if (found && found.secretKey) {
-            setSecretKey(found.secretKey);
-          } else if (urlSecret) {
-            setSecretKey(urlSecret);
-          }
-        } else if (urlSecret) {
-          setSecretKey(urlSecret);
-          const found = projectList.find((p) => p.secretKey === urlSecret);
-          if (found) {
-            setSelectedProjectCode(found.code);
-          } else {
-            setSelectedProjectCode("custom");
-          }
-        } else if (projectList.length > 0) {
-          const first = projectList[0];
-          setSelectedProjectCode(first.code);
-          setSecretKey(first.secretKey || "");
-        }
-
-        // Set Purpose selection
-        if (urlPurpose) {
-          setSelectedPurposeCode(urlPurpose);
-          setPurposeId(urlPurpose);
-        } else if (purposeList.length > 0) {
-          const first = purposeList[0];
-          setSelectedPurposeCode(first.code);
-          setPurposeId(first.id || first.code);
-        }
+        const resolved = resolveInitialSelection(projectList, purposeList, effectiveParams);
+        setUserId(resolved.userId);
+        setUserEmail(resolved.userEmail);
+        setCountryCode(resolved.countryCode);
+        setPhone(resolved.phone);
+        setWhatsapp(resolved.whatsapp);
+        setSelectedProjectCode(resolved.selectedProjectCode);
+        setSecretKey(resolved.secretKey);
+        setSelectedPurposeCode(resolved.selectedPurposeCode);
+        setPurposeId(resolved.purposeId);
       } finally {
         if (isMounted) {
           setIsLoadingMeta(false);
@@ -169,20 +237,9 @@ function OtpSimulatorContent() {
     return () => {
       isMounted = false;
     };
-  }, [orgCode, searchParams]);
+  }, [orgCode, initialSearchParams]);
 
-  // Keep verification parameters in sync with generate
-  useEffect(() => {
-    if (secretKey && !verifySecretKey) {
-      setVerifySecretKey(secretKey);
-    }
-  }, [secretKey, verifySecretKey]);
-
-  useEffect(() => {
-    if (userId && !verifyUserId) {
-      setVerifyUserId(userId);
-    }
-  }, [userId, verifyUserId]);
+  // Verification params stay synced via handleGenerate / handleProjectSelect / currentVerifyPayload fallback
 
   // When project dropdown changes, update secretKey from project table
   const handleProjectSelect = (codeOrCustom: string) => {
@@ -221,6 +278,23 @@ function OtpSimulatorContent() {
     });
   };
 
+  const currentGeneratePayload = useMemo(
+    () => ({
+      secretKey: secretKey.trim(),
+      purposeId: purposeId.trim(),
+      user: {
+        id: userId,
+        email: userEmail,
+        countryCode,
+        phone,
+        whatsapp,
+      },
+      channels,
+      dispatchMode: dispatchMode || undefined,
+    }),
+    [secretKey, purposeId, userId, userEmail, countryCode, phone, whatsapp, channels, dispatchMode]
+  );
+
   // Trigger POST /api/otp/v1/test/generate
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -233,23 +307,22 @@ function OtpSimulatorContent() {
       showToast("Purpose ID is required from purpose table.", "warning");
       return;
     }
-    if (!userId.trim()) {
-      showToast("User ID / recipient identifier is required.", "warning");
+
+    const hasUserContact =
+      userId.trim() || userEmail.trim() || phone.trim() || whatsapp.trim();
+    if (!hasUserContact) {
+      showToast("At least one user field (User ID, Email, Phone, or WhatsApp) is required.", "warning");
       return;
     }
 
+    const activeVerifyUser =
+      userId.trim() || userEmail.trim() || phone.trim() || whatsapp.trim();
+
     // Keep verification parameters in sync
     setVerifySecretKey(secretKey.trim());
-    setVerifyUserId(userId.trim());
+    setVerifyUserId(activeVerifyUser);
 
-    const payload = {
-      secretKey: secretKey.trim(),
-      purposeId: purposeId.trim(),
-      userId: userId.trim(),
-      channel: channels,
-    };
-
-    const res = await generateOtp(payload);
+    const res = await generateOtp(currentGeneratePayload);
 
     if (res?.success) {
       showToast(res.message || "OTP challenge generated successfully!", "success", "OTP Dispatched");
@@ -259,19 +332,38 @@ function OtpSimulatorContent() {
     }
   };
 
+  const currentVerifyPayload = useMemo(
+    () => ({
+      secretKey: (verifySecretKey || secretKey).trim(),
+      user: {
+        id: (verifyUserId || userId).trim(),
+        email: userEmail.trim(),
+        countryCode: countryCode.trim(),
+        phone: phone.trim(),
+        whatsapp: whatsapp.trim(),
+      },
+      otp: code.trim(),
+    }),
+    [verifySecretKey, secretKey, verifyUserId, userId, userEmail, countryCode, phone, whatsapp, code]
+  );
+
   // Trigger POST /api/otp/v1/test/verify
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const activeSecret = (verifySecretKey || secretKey).trim();
-    const activeUserId = (verifyUserId || userId).trim();
+    const activeSecret = currentVerifyPayload.secretKey;
+    const hasVerifyUser =
+      currentVerifyPayload.user.id ||
+      currentVerifyPayload.user.email ||
+      currentVerifyPayload.user.phone ||
+      currentVerifyPayload.user.whatsapp;
 
     if (!activeSecret) {
       showToast("Secret key is required for verification.", "warning");
       return;
     }
-    if (!activeUserId) {
-      showToast("User ID is required for verification.", "warning");
+    if (!hasVerifyUser) {
+      showToast("User identifier (ID, Email, Phone, or WhatsApp) is required for verification.", "warning");
       return;
     }
     if (code.length < 6) {
@@ -279,13 +371,7 @@ function OtpSimulatorContent() {
       return;
     }
 
-    const payload = {
-      secretKey: activeSecret,
-      userId: activeUserId,
-      code: code.trim(),
-    };
-
-    const res = await verifyOtp(payload);
+    const res = await verifyOtp(currentVerifyPayload);
 
     if (res?.verified) {
       showToast(res.message || "OTP Verified Successfully!", "success", "Authorized");
@@ -503,15 +589,85 @@ function OtpSimulatorContent() {
                 </div>
               </div>
 
-              {/* User ID / Recipient */}
-              <div>
-                <Input
-                  label="User ID"
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
-                  placeholder="e.g. +15553492810, user@company.com, or user_1001"
-                  helperText="User identifier or destination telephone/email address."
-                />
+              {/* User DTO Fields (OtpUserDto) */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                  padding: "0.9rem",
+                  borderRadius: "var(--radius-md)",
+                  backgroundColor: "rgba(255, 255, 255, 0.02)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Recipient User (OtpUserDto)
+                </span>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <Input
+                    label="User ID"
+                    value={userId}
+                    onChange={(e) => setUserId(e.target.value)}
+                    placeholder="e.g. user_1001"
+                  />
+                  <Input
+                    label="Email"
+                    type="email"
+                    value={userEmail}
+                    onChange={(e) => setUserEmail(e.target.value)}
+                    placeholder="e.g. user@company.com"
+                  />
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "0.8fr 1.2fr", gap: "0.75rem" }}>
+                  <Input
+                    label="Country Code"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    placeholder="+1"
+                  />
+                  <Input
+                    label="Phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="5553492810"
+                  />
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <Input
+                    label="WhatsApp"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="+15553492810"
+                  />
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                    <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)" }}>
+                      Dispatch Mode
+                    </label>
+                    <select
+                      value={dispatchMode}
+                      onChange={(e) => setDispatchMode(e.target.value as OtpDispatchMode | "")}
+                      className="input-base"
+                      style={{ height: "42px", padding: "0 0.75rem", cursor: "pointer" }}
+                    >
+                      <option value="" style={{ backgroundColor: "#1e1e24", color: "#ffffff" }}>
+                        Default (Server Config)
+                      </option>
+                      <option value="WAY_1" style={{ backgroundColor: "#1e1e24", color: "#ffffff" }}>
+                        WAY_1
+                      </option>
+                      <option value="WAY_2" style={{ backgroundColor: "#1e1e24", color: "#ffffff" }}>
+                        WAY_2
+                      </option>
+                      <option value="BOTH" style={{ backgroundColor: "#1e1e24", color: "#ffffff" }}>
+                        BOTH
+                      </option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
               {/* Channels Multi-Select */}
@@ -584,7 +740,7 @@ function OtpSimulatorContent() {
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.2rem" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Current Payload Channel:</span>
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Current Payload Channels:</span>
                   <code style={{ fontSize: "0.75rem", color: "var(--accent-cyan)", fontFamily: "var(--font-mono)" }}>
                     {JSON.stringify(channels)}
                   </code>
@@ -881,12 +1037,11 @@ function OtpSimulatorContent() {
                     onClick={() =>
                       copy(
                         JSON.stringify(
-                          {
-                            secretKey: secretKey || "<secretKey>",
-                            purposeId: purposeId || "<purposeId>",
-                            userId: userId || "<userId>",
-                            channel: channels,
-                          },
+                          buildOtpGenerateRequestBody({
+                            ...currentGeneratePayload,
+                            secretKey: currentGeneratePayload.secretKey || "<secretKey>",
+                            purposeId: currentGeneratePayload.purposeId || "<purposeId>",
+                          }),
                           null,
                           2
                         ),
@@ -910,12 +1065,11 @@ function OtpSimulatorContent() {
                   }}
                 >
                   {JSON.stringify(
-                    {
-                      secretKey: secretKey || "<from project table>",
-                      purposeId: purposeId || "<from purpose table>",
-                      userId: userId || "<userId>",
-                      channel: channels,
-                    },
+                    buildOtpGenerateRequestBody({
+                      ...currentGeneratePayload,
+                      secretKey: currentGeneratePayload.secretKey || "<from project table>",
+                      purposeId: currentGeneratePayload.purposeId || "<from purpose table>",
+                    }),
                     null,
                     2
                   )}
@@ -940,11 +1094,11 @@ function OtpSimulatorContent() {
                     onClick={() =>
                       copy(
                         JSON.stringify(
-                          {
-                            secretKey: (verifySecretKey || secretKey) || "<secretKey>",
-                            userId: (verifyUserId || userId) || "<userId>",
-                            code: code || "123456",
-                          },
+                          buildOtpVerifyRequestBody({
+                            ...currentVerifyPayload,
+                            secretKey: currentVerifyPayload.secretKey || "<secretKey>",
+                            otp: currentVerifyPayload.otp || "123456",
+                          }),
                           null,
                           2
                         ),
@@ -968,11 +1122,11 @@ function OtpSimulatorContent() {
                   }}
                 >
                   {JSON.stringify(
-                    {
-                      secretKey: (verifySecretKey || secretKey) || "<from project table>",
-                      userId: (verifyUserId || userId) || "<userId>",
-                      code: code || "<6-digit code>",
-                    },
+                    buildOtpVerifyRequestBody({
+                      ...currentVerifyPayload,
+                      secretKey: currentVerifyPayload.secretKey || "<from project table>",
+                      otp: currentVerifyPayload.otp || "<6-digit otp>",
+                    }),
                     null,
                     2
                   )}
@@ -983,19 +1137,5 @@ function OtpSimulatorContent() {
         )}
       </Card>
     </div>
-  );
-}
-
-export function OtpSimulator() {
-  return (
-    <Suspense
-      fallback={
-        <div style={{ display: "flex", justifyContent: "center", padding: "3rem" }}>
-          <Loader2 size={28} className="animate-spin" color="var(--primary)" />
-        </div>
-      }
-    >
-      <OtpSimulatorContent />
-    </Suspense>
   );
 }

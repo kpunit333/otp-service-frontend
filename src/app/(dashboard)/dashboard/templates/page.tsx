@@ -1,5 +1,5 @@
 import React from "react";
-import { TemplateEditor } from "@/features/templates";
+import { TemplateEditor } from "@/features/templates/components/template-editor";
 
 export const metadata = {
   title: "Message Templates",

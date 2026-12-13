@@ -4,10 +4,10 @@ import {
   OrganizationLoginRequest,
   OrganizationLoginResponse,
   OrganizationCreateResponse,
+  User,
 } from "../types/auth";
-import { User } from "@/providers/auth-provider";
-import { API_ENDPOINTS } from "@/constants/api";
-import { extractTokenFields, isAuthTokenValid } from "@/lib/auth-refresh";
+import { ApiError, apiService } from "@/lib/api-service";
+import { extractTokenFields, isAuthTokenValid } from "@/lib/token-utils";
 
 export const authService = {
   /**
@@ -35,36 +35,17 @@ export const authService = {
     };
 
     try {
-      const res = await fetch(API_ENDPOINTS.ORGANIZATION_LOGIN, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(payload),
+      const resJson = await apiService.post<OrganizationLoginResponse, OrganizationLoginRequest>({
+        key: "ORGANIZATION_LOGIN",
+        data: payload,
+        unwrapData: false,
+        skipAuthRefresh: true,
       });
 
-      const contentType = res.headers.get("content-type");
-      let resJson: OrganizationLoginResponse;
-
-      if (contentType && contentType.includes("application/json")) {
-        resJson = await res.json();
-      } else {
-        const text = await res.text();
-        resJson = {
-          success: res.ok,
-          message: text || `HTTP ${res.status} ${res.statusText}`,
-          data: null,
-        };
-      }
-
-      if (!res.ok || resJson.success === false) {
-        const errorMessage =
-          resJson.message ||
-          (typeof resJson === "string" ? resJson : "Invalid organization code, email, or password");
+      if (resJson.success === false) {
         return {
           success: false,
-          error: errorMessage,
+          error: resJson.message || "Invalid organization code, email, or password",
         };
       }
 
@@ -109,7 +90,9 @@ export const authService = {
         message: resJson.message || "Organization login successful",
       };
     } catch (err: unknown) {
-      console.error("AuthService login error:", err);
+      if (!(err instanceof ApiError) || err.code === "NETWORK_ERROR") {
+        console.error("AuthService login error:", err);
+      }
       return {
         success: false,
         error:
@@ -142,36 +125,17 @@ export const authService = {
     }
 
     try {
-      const res = await fetch(API_ENDPOINTS.ORGANIZATION_CREATE, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(payload),
+      const resJson = await apiService.post<OrganizationCreateResponse, Record<string, string>>({
+        key: "ORGANIZATION_CREATE",
+        data: payload,
+        unwrapData: false,
+        skipAuthRefresh: true,
       });
 
-      const contentType = res.headers.get("content-type");
-      let resJson: OrganizationCreateResponse;
-
-      if (contentType && contentType.includes("application/json")) {
-        resJson = await res.json();
-      } else {
-        const text = await res.text();
-        resJson = {
-          success: res.ok,
-          message: text || `HTTP ${res.status} ${res.statusText}`,
-          data: null,
-        };
-      }
-
-      if (!res.ok || resJson.success === false) {
-        const errorMessage =
-          resJson.message ||
-          (typeof resJson === "string" ? resJson : "Failed to create organization entity");
+      if (resJson.success === false) {
         return {
           success: false,
-          error: errorMessage,
+          error: resJson.message || "Failed to create organization entity",
         };
       }
 

@@ -1,5 +1,3 @@
-"use client";
-
 import React from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 
@@ -69,21 +67,15 @@ export function MetricsChart() {
               >
                 <div
                   title={`${bar.time}: ${bar.count.toLocaleString()} dispatches (${bar.successRate}% delivered)`}
+                  className="metrics-bar"
                   style={{
                     width: "100%",
                     maxWidth: "42px",
                     height: `${heightPercent}%`,
                     background: "linear-gradient(180deg, var(--accent-cyan) 0%, var(--primary) 100%)",
                     borderRadius: "4px 4px 0 0",
-                    transition: "all 0.3s ease",
                     cursor: "pointer",
                     position: "relative",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.filter = "brightness(1.2)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.filter = "brightness(1)";
                   }}
                 />
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{bar.time}</span>

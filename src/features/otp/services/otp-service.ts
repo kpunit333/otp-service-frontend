@@ -1,68 +1,71 @@
-import { API_ENDPOINTS } from "@/constants/api";
-import { requestWithAuth } from "@/lib/auth-refresh";
+import { apiService } from "@/lib/api-service";
 import {
   OtpGeneratePayload,
   OtpGenerateResponse,
   OtpTestVerifyPayload,
   OtpTestVerifyResponse,
+  OtpUserDto,
 } from "@/types/otp";
+
+function cleanUserDto(user: OtpUserDto): OtpUserDto {
+  const cleaned: OtpUserDto = {};
+  if (user.id?.trim()) cleaned.id = user.id.trim();
+  if (user.email?.trim()) cleaned.email = user.email.trim();
+  if (user.phone?.trim()) cleaned.phone = user.phone.trim();
+  if (user.countryCode?.trim()) cleaned.countryCode = user.countryCode.trim();
+  if (user.whatsapp?.trim()) cleaned.whatsapp = user.whatsapp.trim();
+  return cleaned;
+}
+
+/**
+ * Builds the exact OtpGenerateRequest JSON body expected by POST /api/otp/v1/test/generate.
+ */
+export function buildOtpGenerateRequestBody(payload: OtpGeneratePayload) {
+  return {
+    secretKey: payload.secretKey.trim(),
+    purposeId: payload.purposeId.trim(),
+    user: cleanUserDto(payload.user),
+    channels: payload.channels,
+    ...(payload.dispatchMode ? { dispatchMode: payload.dispatchMode } : {}),
+  };
+}
+
+/**
+ * Builds the exact OtpVerifyRequest JSON body expected by POST /api/otp/v1/test/verify.
+ */
+export function buildOtpVerifyRequestBody(payload: OtpTestVerifyPayload) {
+  return {
+    secretKey: payload.secretKey.trim(),
+    user: cleanUserDto(payload.user),
+    otp: payload.otp.trim(),
+  };
+}
 
 /**
  * Service for communicating with the Real OTP Service API
  * Uses /api/otp/v1/test/generate and /api/otp/v1/test/verify
  */
 class OtpService {
-  private async request<T>(url: string, options: RequestInit = {}): Promise<T> {
-    return requestWithAuth<T>(url, {
-      ...options,
-      unwrapData: false,
-      errorPrefix: "OTP Service API error",
-    });
-  }
-
   /**
    * Generates and dispatches an OTP challenge
    * POST /api/otp/v1/test/generate
-   * Payload:
+   * Payload (OtpGenerateRequest):
    * {
    *   "secretKey": "",
    *   "purposeId": "",
-   *   "userId": "",
-   *   "channel": ["WHATSAPP", "EMAIL", "SMS"]
+   *   "user": { "id": "", "email": "", "phone": "", "countryCode": "", "whatsapp": "" },
+   *   "channels": ["WHATSAPP", "EMAIL", "SMS"],
+   *   "dispatchMode": "WAY_1" | "WAY_2" | "BOTH"
    * }
    */
   async generateOtp(payload: OtpGeneratePayload): Promise<OtpGenerateResponse> {
-    const directUrl = API_ENDPOINTS.OTP_TEST_GENERATE;
-    const localProxyUrl = "/api/otp/v1/test/generate";
+    const body = buildOtpGenerateRequestBody(payload);
 
-    const body = {
-      secretKey: payload.secretKey.trim(),
-      purposeId: payload.purposeId.trim(),
-      userId: payload.userId.trim(),
-      channel: payload.channel,
-    };
-
-    let res: unknown;
-    try {
-      res = await this.request<unknown>(directUrl, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-    } catch (err: unknown) {
-      // If direct backend request failed due to connection/CORS and directUrl is not the local route, try local proxy route
-      if (directUrl !== localProxyUrl && err instanceof TypeError) {
-        try {
-          res = await this.request<unknown>(localProxyUrl, {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-        } catch {
-          throw err;
-        }
-      } else {
-        throw err;
-      }
-    }
+    const res = await apiService.post<unknown>({
+      key: "OTP_TEST_GENERATE",
+      data: body,
+      unwrapData: false,
+    });
 
     const record = (typeof res === "object" && res !== null ? res : {}) as Record<string, unknown>;
     const dataObj = (typeof record.data === "object" && record.data !== null ? record.data : {}) as Record<string, unknown>;
@@ -95,43 +98,21 @@ class OtpService {
   /**
    * Verifies an OTP code
    * POST /api/otp/v1/test/verify
-   * Payload:
+   * Payload (OtpVerifyRequest):
    * {
    *   "secretKey": "",
-   *   "userId": "",
-   *   "code": ""
+   *   "user": { "id": "", "email": "", "phone": "", "countryCode": "", "whatsapp": "" },
+   *   "otp": ""
    * }
    */
   async verifyOtp(payload: OtpTestVerifyPayload): Promise<OtpTestVerifyResponse> {
-    const directUrl = API_ENDPOINTS.OTP_TEST_VERIFY;
-    const localProxyUrl = "/api/otp/v1/test/verify";
+    const body = buildOtpVerifyRequestBody(payload);
 
-    const body = {
-      secretKey: payload.secretKey.trim(),
-      userId: payload.userId.trim(),
-      code: payload.code.trim(),
-    };
-
-    let res: unknown;
-    try {
-      res = await this.request<unknown>(directUrl, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-    } catch (err: unknown) {
-      if (directUrl !== localProxyUrl && err instanceof TypeError) {
-        try {
-          res = await this.request<unknown>(localProxyUrl, {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-        } catch {
-          throw err;
-        }
-      } else {
-        throw err;
-      }
-    }
+    const res = await apiService.post<unknown>({
+      key: "OTP_TEST_VERIFY",
+      data: body,
+      unwrapData: false,
+    });
 
     const record = (typeof res === "object" && res !== null ? res : {}) as Record<string, unknown>;
     const dataObj = (typeof record.data === "object" && record.data !== null ? record.data : {}) as Record<string, unknown>;

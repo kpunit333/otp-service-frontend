@@ -1,28 +1,25 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useCallback, useSyncExternalStore } from "react";
 import { STORAGE_KEYS } from "@/constants/storage";
 import { authService } from "@/features/auth/services/auth-service";
+import type { User } from "@/features/auth/types/auth";
 import {
   AUTH_SESSION_EXPIRED_EVENT,
+  ONE_WEEK_SECONDS,
   clearStoredAuthSession,
   clearStoredRefreshToken,
+  decodeUserFromToken,
+  ensureSessionRetentionWindow,
   getStoredAccessToken,
   getStoredRefreshToken,
+  hasStoredAuthTokens,
   isAuthTokenValid,
   refreshAccessToken,
   setStoredAuthTokens,
 } from "@/lib/auth-refresh";
 
-export interface User {
-  id?: number | string;
-  organizationId?: number | string;
-  organization_id?: number | string;
-  code: string;
-  name: string;
-  email?: string;
-  status: string;
-}
+export type { User };
 
 export interface AuthContextType {
   user: User | null;
@@ -40,92 +37,144 @@ export interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+interface AuthSnapshot {
+  user: User | null;
+  isLoading: boolean;
+}
 
-  // Restore stored session upon mount only when a valid auth token exists (or can be refreshed)
-  useEffect(() => {
-    let isMounted = true;
+const SERVER_SNAPSHOT: AuthSnapshot = { user: null, isLoading: true };
+let clientSnapshot: AuthSnapshot | null = null;
+const listeners = new Set<() => void>();
 
-    async function restoreSession() {
+function emitAuthChange() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function readSessionCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${STORAGE_KEYS.USER_SESSION}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
       try {
-        const stored = localStorage.getItem(STORAGE_KEYS.USER_SESSION);
-        const token = getStoredAccessToken();
-        const refreshToken = getStoredRefreshToken();
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch {
+        return trimmed.slice(prefix.length);
+      }
+    }
+  }
+  return null;
+}
 
-        if (!stored) {
-          if (token || refreshToken) {
-            clearStoredAuthSession({ emitEvent: false });
-          }
-          if (isMounted) setUser(null);
-          return;
-        }
+function parseUserJson(raw: string | null): User | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return parsed as User;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
-        let parsedUser: User | null = null;
-        try {
-          const parsed = JSON.parse(stored);
-          if (parsed && typeof parsed === "object") {
-            parsedUser = parsed as User;
-          }
-        } catch {
-          parsedUser = null;
-        }
+function persistUserSession(userObj: User): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.USER_SESSION, JSON.stringify(userObj));
+  } catch {
+    // Ignore storage errors
+  }
+  if (typeof document !== "undefined") {
+    document.cookie = `${STORAGE_KEYS.USER_SESSION}=${encodeURIComponent(JSON.stringify(userObj))}; path=/; max-age=${ONE_WEEK_SECONDS}; SameSite=Lax`;
+  }
+}
 
-        if (!parsedUser) {
-          clearStoredAuthSession({ emitEvent: false });
-          if (isMounted) setUser(null);
-          return;
-        }
+function readUserFromStorage(): User | null {
+  if (typeof window === "undefined") return null;
+  const token = getStoredAccessToken();
+  const refreshToken = getStoredRefreshToken();
+  const storedRaw =
+    (typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEYS.USER_SESSION) : null) ||
+    readSessionCookie();
 
-        if (isAuthTokenValid(token)) {
-          setStoredAuthTokens(token, refreshToken);
-          if (isMounted) setUser(parsedUser);
-          return;
-        }
+  const parsedUser =
+    parseUserJson(storedRaw) ||
+    decodeUserFromToken(token) ||
+    decodeUserFromToken(refreshToken);
 
-        if (refreshToken) {
-          const refreshedToken = await refreshAccessToken();
-          if (isAuthTokenValid(refreshedToken)) {
-            if (isMounted) setUser(parsedUser);
-            return;
-          }
-        }
+  if (token || refreshToken || parsedUser) {
+    return parsedUser || { code: "", name: "Organization", status: "Active" };
+  }
+  return null;
+}
 
-        clearStoredAuthSession({ emitEvent: false });
-        if (isMounted) setUser(null);
-      } catch (e) {
-        console.error("Failed to restore auth session:", e);
-        clearStoredAuthSession({ emitEvent: false });
-        if (isMounted) setUser(null);
-      } finally {
-        if (isMounted) setIsLoading(false);
+function getClientSnapshot(): AuthSnapshot {
+  if (!clientSnapshot) {
+    clientSnapshot = {
+      user: readUserFromStorage(),
+      isLoading: false,
+    };
+  }
+  return clientSnapshot;
+}
+
+function getServerSnapshot(): AuthSnapshot {
+  return SERVER_SNAPSHOT;
+}
+
+function subscribeAuthStore(callback: () => void) {
+  listeners.add(callback);
+  return () => {
+    listeners.delete(callback);
+  };
+}
+
+function setClientSnapshot(next: AuthSnapshot) {
+  clientSnapshot = next;
+  emitAuthChange();
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const snapshot = useSyncExternalStore(
+    subscribeAuthStore,
+    getClientSnapshot,
+    getServerSnapshot
+  );
+
+  // Sync cookies, 1-week retention, background refresh, and cross-tab storage events
+  useEffect(() => {
+    const token = getStoredAccessToken();
+    const refreshToken = getStoredRefreshToken();
+    const currentUser = snapshot.user;
+
+    if (currentUser) {
+      persistUserSession(currentUser);
+      setStoredAuthTokens(token, refreshToken);
+      ensureSessionRetentionWindow();
+
+      if (!isAuthTokenValid(token) && refreshToken) {
+        void refreshAccessToken();
       }
     }
 
-    void restoreSession();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Clear React session state when token refresh fails or auth storage is cleared
-  useEffect(() => {
     const handleSessionExpired = () => {
-      setUser(null);
+      setClientSnapshot({ user: null, isLoading: false });
     };
 
     const handleStorageChange = (event: StorageEvent) => {
       if (
         event.key === STORAGE_KEYS.AUTH_TOKEN ||
+        event.key === STORAGE_KEYS.REFRESH_TOKEN ||
         event.key === STORAGE_KEYS.USER_SESSION ||
         event.key === null
       ) {
-        const currentToken = getStoredAccessToken();
-        const currentSession = localStorage.getItem(STORAGE_KEYS.USER_SESSION);
-        if (!isAuthTokenValid(currentToken) || !currentSession) {
-          setUser(null);
+        if (!hasStoredAuthTokens() && !localStorage.getItem(STORAGE_KEYS.USER_SESSION)) {
+          setClientSnapshot({ user: null, isLoading: false });
+        } else {
+          setClientSnapshot({ user: readUserFromStorage(), isLoading: false });
         }
       }
     };
@@ -136,39 +185,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
       window.removeEventListener("storage", handleStorageChange);
     };
-  }, []);
+  }, [snapshot.user]);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    setIsLoading(true);
+    setClientSnapshot({ user: getClientSnapshot().user, isLoading: true });
     try {
       const res = await authService.authenticate({ identifier, password });
 
-      if (res.success && res.user && isAuthTokenValid(res.token)) {
-        setUser(res.user);
-        localStorage.setItem(STORAGE_KEYS.USER_SESSION, JSON.stringify(res.user));
-        if (typeof document !== "undefined") {
-          document.cookie = `${STORAGE_KEYS.USER_SESSION}=${encodeURIComponent(JSON.stringify(res.user))}; path=/; max-age=604800; SameSite=Lax`;
-        }
+      if (res.success && res.user && res.token) {
+        persistUserSession(res.user);
         setStoredAuthTokens(res.token, res.refreshToken);
         if (!res.refreshToken) {
           clearStoredRefreshToken();
         }
+        setClientSnapshot({ user: res.user, isLoading: false });
         return { success: true, message: res.message };
       }
 
-      clearStoredAuthSession({ emitEvent: false });
-      setUser(null);
+      setClientSnapshot({ user: getClientSnapshot().user, isLoading: false });
       return {
         success: false,
         error: res.error || "Authentication failed: missing valid access token",
       };
-    } finally {
-      setIsLoading(false);
+    } catch (err) {
+      setClientSnapshot({ user: getClientSnapshot().user, isLoading: false });
+      throw err;
     }
   }, []);
 
   const signup = useCallback(async (params: { name: string; email: string; password: string; code?: string }) => {
-    setIsLoading(true);
     try {
       const res = await authService.register(params);
 
@@ -181,22 +226,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       return { success: false, error: res.error || "Failed to create organization" };
-    } finally {
-      setIsLoading(false);
+    } catch (err) {
+      throw err;
     }
   }, []);
 
   const logout = useCallback(() => {
-    setUser(null);
     clearStoredAuthSession({ emitEvent: false });
+    setClientSnapshot({ user: null, isLoading: false });
   }, []);
 
   return (
     <AuthContext.Provider
       value={{
-        user,
-        isAuthenticated: !!user,
-        isLoading,
+        user: snapshot.user,
+        isAuthenticated: !!snapshot.user,
+        isLoading: snapshot.isLoading,
         login,
         signup,
         logout,

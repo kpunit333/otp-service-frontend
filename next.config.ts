@@ -42,6 +42,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   compress: true,
 
+  experimental: {
+    optimizePackageImports: ["lucide-react", "clsx"],
+  },
+
   // Image optimization
   images: {
     formats: ["image/avif", "image/webp"],
@@ -62,7 +66,13 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/(.*)",
-        headers: securityHeaders,
+        headers: [
+          ...securityHeaders,
+          {
+            key: "X-Accel-Buffering",
+            value: "no",
+          },
+        ],
       },
     ];
   },

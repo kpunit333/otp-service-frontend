@@ -1,4 +1,4 @@
-import { env } from "@/environment/env";
+import { env } from "../../environment/env";
 
 /**
  * OTP Service Operational Constants

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useSyncExternalStore, useCallback } from "react";
 
 interface SidebarContextType {
   isCollapsed: boolean;
+  isMounted: boolean;
   toggleSidebar: () => void;
   setIsCollapsed: (collapsed: boolean) => void;
 }
@@ -12,47 +13,69 @@ const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
 
 const STORAGE_KEY = "otp_sidebar_collapsed";
 
-export function SidebarProvider({ children }: { children: React.ReactNode }) {
-  const [isCollapsed, setIsCollapsedState] = useState<boolean>(false);
-  const [isMounted, setIsMounted] = useState<boolean>(false);
+interface SidebarSnapshot {
+  isCollapsed: boolean;
+  isMounted: boolean;
+}
 
-  useEffect(() => {
-    setIsMounted(true);
+const SERVER_SNAPSHOT: SidebarSnapshot = { isCollapsed: false, isMounted: false };
+let clientSnapshot: SidebarSnapshot | null = null;
+const listeners = new Set<() => void>();
+
+function emitChange() {
+  for (const l of listeners) l();
+}
+
+function persistSidebarCookie(collapsed: boolean) {
+  if (typeof document !== "undefined") {
+    document.cookie = `${STORAGE_KEY}=${String(collapsed)}; path=/; max-age=31536000; SameSite=Lax`;
+  }
+}
+
+function getClientSnapshot(): SidebarSnapshot {
+  if (!clientSnapshot) {
+    let savedCollapsed = false;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved !== null) {
-        setIsCollapsedState(saved === "true");
-      }
+      savedCollapsed = localStorage.getItem(STORAGE_KEY) === "true";
     } catch {
-      // localStorage may fail in private browsing
+      savedCollapsed = false;
     }
-  }, []);
+    clientSnapshot = { isCollapsed: savedCollapsed, isMounted: true };
+  }
+  return clientSnapshot;
+}
 
-  const setIsCollapsed = (collapsed: boolean) => {
-    setIsCollapsedState(collapsed);
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+export function SidebarProvider({ children }: { children: React.ReactNode }) {
+  const snapshot = useSyncExternalStore(subscribe, getClientSnapshot, () => SERVER_SNAPSHOT);
+
+  const setIsCollapsed = useCallback((collapsed: boolean) => {
+    persistSidebarCookie(collapsed);
     try {
       localStorage.setItem(STORAGE_KEY, String(collapsed));
     } catch {
       // Ignore storage errors
     }
-  };
+    clientSnapshot = { isCollapsed: collapsed, isMounted: true };
+    emitChange();
+  }, []);
 
-  const toggleSidebar = () => {
-    setIsCollapsedState((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
+  const toggleSidebar = useCallback(() => {
+    const next = !getClientSnapshot().isCollapsed;
+    setIsCollapsed(next);
+  }, [setIsCollapsed]);
 
   return (
     <SidebarContext.Provider
       value={{
-        isCollapsed: isMounted ? isCollapsed : false,
+        isCollapsed: snapshot.isCollapsed,
+        isMounted: snapshot.isMounted,
         toggleSidebar,
         setIsCollapsed,
       }}

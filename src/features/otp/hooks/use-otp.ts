@@ -8,7 +8,7 @@ import {
   OtpTestVerifyResponse,
   OtpRequestPayload,
   OtpSendResponse,
-  OtpVerifyResponse,
+  OtpUserDto,
 } from "@/types/otp";
 import { otpService } from "../services/otp-service";
 import { OTP_CONFIG } from "@/constants/otp";
@@ -67,20 +67,26 @@ export function useOtp() {
     async (
       payload: OtpGeneratePayload | OtpRequestPayload
     ): Promise<OtpGenerateResponse | OtpSendResponse | null> => {
-      const normalizedChannel = Array.isArray(payload.channel)
-        ? payload.channel
-        : typeof payload.channel === "string"
-        ? [payload.channel.toUpperCase()]
-        : [];
+      if ("user" in payload && "channels" in payload) {
+        return generateOtp(payload);
+      }
+
+      const normalizedChannels =
+        "channel" in payload && typeof payload.channel === "string"
+          ? [payload.channel.toUpperCase()]
+          : [];
+
+      const recipient = "recipient" in payload ? payload.recipient : "";
+      const userId = ("userId" in payload && payload.userId) || recipient || "";
 
       const generatePayload: OtpGeneratePayload = {
         secretKey: ("secretKey" in payload && payload.secretKey) || "",
         purposeId: ("purposeId" in payload && payload.purposeId) || "",
-        userId:
-          ("userId" in payload && payload.userId) ||
-          ("recipient" in payload && payload.recipient) ||
-          "",
-        channel: normalizedChannel,
+        user: {
+          id: userId,
+          ...(recipient.includes("@") ? { email: recipient } : recipient ? { phone: recipient } : {}),
+        },
+        channels: normalizedChannels,
       };
 
       return generateOtp(generatePayload);
@@ -93,17 +99,46 @@ export function useOtp() {
    */
   const verifyOtp = useCallback(
     async (
-      params: OtpTestVerifyPayload | { recipient?: string; code: string; secretKey?: string; userId?: string }
+      params:
+        | OtpTestVerifyPayload
+        | {
+            recipient?: string;
+            code?: string;
+            otp?: string;
+            secretKey?: string;
+            userId?: string;
+            user?: OtpUserDto;
+          }
     ): Promise<OtpTestVerifyResponse | null> => {
       setIsVerifying(true);
       setError(null);
 
       try {
-        const recipient = "recipient" in params ? params.recipient : undefined;
+        const otpValue =
+          ("otp" in params && params.otp) ||
+          ("code" in params && params.code) ||
+          "";
+
+        let userDto: OtpUserDto;
+        if ("user" in params && params.user) {
+          userDto = params.user;
+        } else {
+          const recipient = "recipient" in params ? params.recipient : undefined;
+          const legacyId = ("userId" in params ? params.userId : undefined) || recipient || "";
+          userDto = {
+            id: legacyId,
+            ...(recipient?.includes("@")
+              ? { email: recipient }
+              : recipient
+              ? { phone: recipient }
+              : {}),
+          };
+        }
+
         const verifyPayload: OtpTestVerifyPayload = {
           secretKey: params.secretKey || "",
-          userId: params.userId || recipient || "",
-          code: params.code,
+          user: userDto,
+          otp: otpValue,
         };
 
         const res = await otpService.verifyOtp(verifyPayload);

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/providers/toast-provider";
 import { ROUTES } from "@/constants/routes";
+import { getLastVisitedPath } from "@/lib/auth-refresh";
 import { Building2, Lock, ArrowRight, AlertCircle, CheckCircle2, Copy, Check, Loader2, ShieldCheck, Mail } from "lucide-react";
 import { useClipboard } from "@/hooks/use-clipboard";
 
@@ -87,9 +88,9 @@ export function SignupForm({ onSuccess, onSwitchToLogin }: SignupFormProps) {
             status: orgData.status,
           });
         } else {
-          // If no code returned, move to dashboard
+          // If no code returned, move to last visited or dashboard
           if (onSuccess) onSuccess();
-          else router.push(ROUTES.DASHBOARD);
+          else router.push(getLastVisitedPath(ROUTES.DASHBOARD));
         }
       } else {
         const msg = res.error || "Failed to create organization entity.";
@@ -114,7 +115,7 @@ export function SignupForm({ onSuccess, onSwitchToLogin }: SignupFormProps) {
       if (res.success) {
         showToast("Logged in successfully! Redirecting to dashboard...", "success");
         if (onSuccess) onSuccess();
-        else router.push(ROUTES.DASHBOARD);
+        else router.push(getLastVisitedPath(ROUTES.DASHBOARD));
       } else {
         showToast(res.error || "Please login with your new code or email", "info");
         if (onSwitchToLogin) onSwitchToLogin(createdEntity.code || createdEntity.email);

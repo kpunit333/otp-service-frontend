@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { ApiKeyItem } from "@/types/otp";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -11,23 +11,31 @@ import { Plus, Copy, Check, Key, ShieldCheck } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { useToast } from "@/providers/toast-provider";
-import { apiClient } from "@/lib/api-client";
-import { API_ENDPOINTS } from "@/constants/api";
+import { apiService } from "@/lib/api-service";
 
-export function ApiKeyList() {
-  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
+interface ApiKeyListProps {
+  initialKeys?: ApiKeyItem[];
+  hasInitialData?: boolean;
+}
+
+export function ApiKeyList({
+  initialKeys = [],
+  hasInitialData = false,
+}: ApiKeyListProps) {
+  const [keys, setKeys] = useState<ApiKeyItem[]>(initialKeys);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [keyName, setKeyName] = useState("");
   const [envChoice, setEnvChoice] = useState<"production" | "sandbox">("production");
   const [isCreating, setIsCreating] = useState(false);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const skipInitialFetchRef = useRef<boolean>(hasInitialData);
 
   const { copy, isCopied } = useClipboard();
   const { showToast } = useToast();
 
   const fetchKeys = async () => {
     try {
-      const data = await apiClient<ApiKeyItem[]>(API_ENDPOINTS.KEYS);
+      const data = await apiService.get<ApiKeyItem[]>({ key: "KEYS" });
       setKeys(data || []);
     } catch (err) {
       console.error("Failed to load keys:", err);
@@ -35,6 +43,10 @@ export function ApiKeyList() {
   };
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     fetchKeys();
   }, []);
 
@@ -46,9 +58,9 @@ export function ApiKeyList() {
     }
     setIsCreating(true);
     try {
-      const res = await apiClient<ApiKeyItem & { rawKey: string }>(API_ENDPOINTS.KEYS, {
-        method: "POST",
-        body: { name: keyName, env: envChoice },
+      const res = await apiService.post<ApiKeyItem & { rawKey: string }>({
+        key: "KEYS",
+        data: { name: keyName, env: envChoice },
       });
 
       setNewlyCreatedKey(res.rawKey);

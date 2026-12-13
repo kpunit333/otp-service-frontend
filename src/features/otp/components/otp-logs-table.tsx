@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { OtpLogItem, OtpStatus } from "@/types/otp";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -10,25 +10,34 @@ import { Search, RotateCw, Copy, Check } from "lucide-react";
 import { formatDate, maskRecipient } from "@/lib/utils";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { useDebounce } from "@/hooks/use-debounce";
-import { apiClient } from "@/lib/api-client";
+import { apiService } from "@/lib/api-service";
 import { PaginatedResult } from "@/types/api";
-import { API_ENDPOINTS } from "@/constants/api";
 
-export function OtpLogsTable() {
-  const [logs, setLogs] = useState<OtpLogItem[]>([]);
+interface OtpLogsTableProps {
+  initialLogs?: OtpLogItem[];
+  hasInitialData?: boolean;
+}
+
+export function OtpLogsTable({
+  initialLogs = [],
+  hasInitialData = false,
+}: OtpLogsTableProps) {
+  const [logs, setLogs] = useState<OtpLogItem[]>(initialLogs);
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const { copy, isCopied } = useClipboard();
+  const skipInitialFetchRef = useRef<boolean>(hasInitialData);
 
   const debouncedSearch = useDebounce(search, 300);
 
   const fetchLogs = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await apiClient<PaginatedResult<OtpLogItem>>(API_ENDPOINTS.OTP_LOGS, {
-        params: {
+      const data = await apiService.get<PaginatedResult<OtpLogItem>>({
+        key: "OTP_LOGS",
+        queryParams: {
           search: debouncedSearch || undefined,
           channel: channelFilter !== "all" ? channelFilter : undefined,
           status: statusFilter !== "all" ? statusFilter : undefined,
@@ -44,6 +53,10 @@ export function OtpLogsTable() {
   }, [debouncedSearch, channelFilter, statusFilter]);
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     fetchLogs();
   }, [fetchLogs]);
 

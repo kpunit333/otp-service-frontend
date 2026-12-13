@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { siteConfig } from "@/config/site";
-import { useAuth } from "@/providers/auth-provider";
+import { useAuth, type User } from "@/providers/auth-provider";
 import { useSidebar } from "@/providers/sidebar-provider";
 
 const navItems = [
@@ -38,11 +38,20 @@ const navItems = [
   { label: "Security & Rules", href: ROUTES.SETTINGS, icon: Sliders },
 ];
 
-export function Sidebar() {
+export function Sidebar({
+  initialUser = null,
+  initialCollapsed = false,
+}: {
+  initialUser?: User | null;
+  initialCollapsed?: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const { isCollapsed, toggleSidebar } = useSidebar();
+  const { user: clientUser, logout } = useAuth();
+  const { isCollapsed: clientCollapsed, isMounted, toggleSidebar } = useSidebar();
+
+  const user = clientUser ?? initialUser;
+  const isCollapsed = isMounted ? clientCollapsed : initialCollapsed;
 
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
 

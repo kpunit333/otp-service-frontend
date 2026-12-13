@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Purpose, CreatePurposePayload, UpdatePurposePayload } from "@/types/purpose";
 import { purposeService } from "../services/purpose-service";
 import { ExpirationDatePicker } from "./expiration-date-picker";
@@ -30,16 +30,27 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-export function PurposeList() {
+interface PurposeListProps {
+  initialPurposes?: Purpose[];
+  initialOrgCode?: string;
+  hasInitialData?: boolean;
+}
+
+export function PurposeList({
+  initialPurposes = [],
+  initialOrgCode = "",
+  hasInitialData = false,
+}: PurposeListProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
   const { copy, isCopied } = useClipboard();
 
-  // Active organization code (from session or custom prompt)
-  const [orgCode, setOrgCode] = useState<string>(user?.code || "");
-  const [purposes, setPurposes] = useState<Purpose[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  // Active organization code (from SSR session, client session, or custom prompt)
+  const [orgCode, setOrgCode] = useState<string>(initialOrgCode || user?.code || "");
+  const [purposes, setPurposes] = useState<Purpose[]>(initialPurposes);
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const skipInitialFetchRef = useRef<boolean>(hasInitialData);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Create Purpose Modal State
@@ -102,6 +113,10 @@ export function PurposeList() {
   };
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     loadPurposes();
   }, [orgCode]);
 

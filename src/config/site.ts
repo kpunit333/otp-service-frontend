@@ -2,7 +2,7 @@
  * Global Site Configuration & Metadata
  */
 
-import { env } from "@/environment/env";
+import { env } from "../../environment/env";
 
 export const siteConfig = {
   name: env.appName,

@@ -1,11 +1,49 @@
-import { API_ENDPOINTS, DEFAULT_TIMEOUT_MS } from "@/constants/api";
+import axios, { AxiosError, AxiosHeaders, AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
+import { API_ENDPOINT_REGISTRY } from "@/constants/api";
+import { ROUTES } from "@/constants/routes";
 import { STORAGE_KEYS } from "@/constants/storage";
+import { ApiError } from "@/lib/api-error";
+import { resolveBackendUrl } from "@/lib/backend-url";
+import {
+  decodeUserFromToken,
+  extractTokenFields,
+  isAuthTokenValid,
+  normalizeTokenString,
+} from "@/lib/token-utils";
+import { ApiResponse } from "@/types/api";
+
+export { decodeUserFromToken, extractTokenFields, isAuthTokenValid };
+
+const DEFAULT_TIMEOUT_MS = 10000;
 
 export const AUTH_SESSION_EXPIRED_EVENT = "auth:session-expired";
 
-const COOKIE_MAX_AGE_SECONDS = 604800;
+export const ONE_WEEK_SECONDS = 60 * 60 * 24 * 7; // 604800s (7 days)
+export const ONE_WEEK_MS = ONE_WEEK_SECONDS * 1000;
+const COOKIE_MAX_AGE_SECONDS = ONE_WEEK_SECONDS;
+const AUTH_ROUTE_PREFIXES = ["/auth", "/login", "/signup", "/register"];
 
 let inFlightRefresh: Promise<string | null> | null = null;
+
+export interface AuthAxiosRequestConfig<D = unknown> extends AxiosRequestConfig<D> {
+  skipAuthRefresh?: boolean;
+  _authRetried?: boolean;
+}
+
+interface InternalAuthAxiosRequestConfig extends InternalAxiosRequestConfig {
+  skipAuthRefresh?: boolean;
+  _authRetried?: boolean;
+}
+
+function getRefreshUrl(): string {
+  return resolveBackendUrl(API_ENDPOINT_REGISTRY.AUTH_REFRESH);
+}
+
+function isRefreshEndpointUrl(url?: string): boolean {
+  if (!url) return false;
+  const refreshUrl = getRefreshUrl();
+  return url === refreshUrl || url.endsWith(API_ENDPOINT_REGISTRY.AUTH_REFRESH);
+}
 
 function setAuthCookie(key: string, value: string, maxAgeSeconds = COOKIE_MAX_AGE_SECONDS): void {
   if (typeof document === "undefined") return;
@@ -17,63 +55,94 @@ function clearAuthCookie(key: string): void {
   document.cookie = `${key}=; path=/; max-age=0; SameSite=Lax`;
 }
 
-function normalizeTokenString(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed === "undefined" || trimmed === "null") {
-    return null;
-  }
-  return trimmed;
-}
-
-/**
- * Validates that an auth token is non-empty, not a placeholder ("null"/"undefined"),
- * and if formatted as a JWT (header.payload.signature), has a valid non-expired payload.
- */
-export function isAuthTokenValid(token: string | null | undefined): token is string {
-  const normalized = normalizeTokenString(token);
-  if (!normalized) return false;
-
-  const parts = normalized.split(".");
-  if (parts.length === 3) {
-    try {
-      const base64Url = parts[1];
-      const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-      const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-      const jsonStr =
-        typeof atob === "function"
-          ? atob(padded)
-          : Buffer.from(padded, "base64").toString("utf8");
-      const payload = JSON.parse(jsonStr) as Record<string, unknown>;
-      if (typeof payload !== "object" || payload === null) {
-        return false;
+function readBrowserCookie(key: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${key}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch {
+        return trimmed.slice(prefix.length);
       }
-      if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
-        return false;
-      }
-    } catch {
-      return false;
     }
   }
-
-  return true;
+  return null;
 }
 
 export function getStoredAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return normalizeTokenString(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN));
+    return (
+      normalizeTokenString(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) ||
+      normalizeTokenString(readBrowserCookie(STORAGE_KEYS.AUTH_TOKEN))
+    );
   } catch {
-    return null;
+    return normalizeTokenString(readBrowserCookie(STORAGE_KEYS.AUTH_TOKEN));
   }
 }
 
 export function getStoredRefreshToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return normalizeTokenString(localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN));
+    return (
+      normalizeTokenString(localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN)) ||
+      normalizeTokenString(readBrowserCookie(STORAGE_KEYS.REFRESH_TOKEN))
+    );
   } catch {
-    return null;
+    return normalizeTokenString(readBrowserCookie(STORAGE_KEYS.REFRESH_TOKEN));
+  }
+}
+
+export function hasStoredAuthTokens(): boolean {
+  return Boolean(getStoredAccessToken() || getStoredRefreshToken());
+}
+
+export function isValidRedirectTarget(path: string | null | undefined): path is string {
+  if (!path) return false;
+  const trimmed = path.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return false;
+  const pathnameOnly = trimmed.split("?")[0].split("#")[0];
+  return !AUTH_ROUTE_PREFIXES.some(
+    (prefix) => pathnameOnly === prefix || pathnameOnly.startsWith(`${prefix}/`)
+  );
+}
+
+export function setLastVisitedPath(path: string): void {
+  if (typeof window === "undefined" || !isValidRedirectTarget(path)) return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.LAST_VISITED_PATH, path);
+  } catch {
+    // Ignore storage errors
+  }
+  setAuthCookie(STORAGE_KEYS.LAST_VISITED_PATH, path, ONE_WEEK_SECONDS);
+}
+
+export function getLastVisitedPath(fallback: string = ROUTES.DASHBOARD): string {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const fromStorage = localStorage.getItem(STORAGE_KEYS.LAST_VISITED_PATH);
+    if (isValidRedirectTarget(fromStorage)) return fromStorage;
+    const fromCookie = readBrowserCookie(STORAGE_KEYS.LAST_VISITED_PATH);
+    if (isValidRedirectTarget(fromCookie)) return fromCookie;
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
+
+export function ensureSessionRetentionWindow(): void {
+  if (typeof window === "undefined") return;
+  const nextExpiry = String(Date.now() + ONE_WEEK_MS);
+  try {
+    const existing = Number(localStorage.getItem(STORAGE_KEYS.SESSION_EXPIRES_AT) || "0");
+    if (!Number.isFinite(existing) || existing <= Date.now()) {
+      localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, nextExpiry);
+    }
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -89,6 +158,8 @@ export function clearStoredRefreshToken(): void {
 }
 
 export function setStoredAuthTokens(accessToken?: string | null, refreshToken?: string | null): void {
+  const expiresAt = String(Date.now() + ONE_WEEK_MS);
+
   if (typeof window !== "undefined") {
     try {
       if (accessToken) {
@@ -97,16 +168,22 @@ export function setStoredAuthTokens(accessToken?: string | null, refreshToken?: 
       if (refreshToken) {
         localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
       }
+      if (accessToken || refreshToken) {
+        localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, expiresAt);
+      }
     } catch {
       // Ignore storage errors
     }
   }
 
   if (accessToken) {
-    setAuthCookie(STORAGE_KEYS.AUTH_TOKEN, accessToken);
+    setAuthCookie(STORAGE_KEYS.AUTH_TOKEN, accessToken, COOKIE_MAX_AGE_SECONDS);
   }
   if (refreshToken) {
-    setAuthCookie(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
+    setAuthCookie(STORAGE_KEYS.REFRESH_TOKEN, refreshToken, COOKIE_MAX_AGE_SECONDS);
+  }
+  if (accessToken || refreshToken) {
+    setAuthCookie(STORAGE_KEYS.SESSION_EXPIRES_AT, expiresAt, COOKIE_MAX_AGE_SECONDS);
   }
 }
 
@@ -118,6 +195,7 @@ export function clearStoredAuthSession(options: { emitEvent?: boolean } = {}): v
       localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+      localStorage.removeItem(STORAGE_KEYS.SESSION_EXPIRES_AT);
     } catch {
       // Ignore storage errors
     }
@@ -126,6 +204,7 @@ export function clearStoredAuthSession(options: { emitEvent?: boolean } = {}): v
   clearAuthCookie(STORAGE_KEYS.AUTH_TOKEN);
   clearAuthCookie(STORAGE_KEYS.REFRESH_TOKEN);
   clearAuthCookie(STORAGE_KEYS.USER_SESSION);
+  clearAuthCookie(STORAGE_KEYS.SESSION_EXPIRES_AT);
 
   if (emitEvent && typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(AUTH_SESSION_EXPIRED_EVENT));
@@ -133,61 +212,9 @@ export function clearStoredAuthSession(options: { emitEvent?: boolean } = {}): v
 }
 
 /**
- * Safely parses a Response body as JSON when possible, falling back to plain text.
- */
-export async function parseResponsePayload(response: Response): Promise<unknown> {
-  const contentType = response.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    return response.json();
-  }
-
-  const text = await response.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-export function extractTokenFields(parsed: unknown): {
-  accessToken: string | null;
-  refreshToken: string | null;
-  isExplicitFailure: boolean;
-} {
-  const record =
-    typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : {};
-
-  if (record.success === false) {
-    return { accessToken: null, refreshToken: null, isExplicitFailure: true };
-  }
-
-  const dataObj =
-    typeof record.data === "object" && record.data !== null
-      ? (record.data as Record<string, unknown>)
-      : record;
-
-  const accessToken =
-    normalizeTokenString(dataObj.accessToken) ||
-    normalizeTokenString(dataObj.token) ||
-    normalizeTokenString(dataObj.access_token) ||
-    normalizeTokenString(record.accessToken) ||
-    normalizeTokenString(record.token) ||
-    normalizeTokenString(record.access_token);
-
-  const refreshToken =
-    normalizeTokenString(dataObj.refreshToken) ||
-    normalizeTokenString(dataObj.refresh_token) ||
-    normalizeTokenString(record.refreshToken) ||
-    normalizeTokenString(record.refresh_token);
-
-  return { accessToken, refreshToken, isExplicitFailure: false };
-}
-
-/**
- * Exchanges the stored refreshToken for a new access token via POST /api/auth/refresh.
+ * Exchanges the stored refreshToken for a new access token via POST /api/auth/refresh using Axios.
  * Deduplicates concurrent refresh calls into a single in-flight request.
+ * Never clears stored tokens on reload or transient failures so sessions persist at least 1 week.
  */
 export async function refreshAccessToken(): Promise<string | null> {
   if (typeof window === "undefined") {
@@ -201,35 +228,26 @@ export async function refreshAccessToken(): Promise<string | null> {
   inFlightRefresh = (async (): Promise<string | null> => {
     const refreshToken = getStoredRefreshToken();
     if (!refreshToken) {
-      clearStoredAuthSession();
       return null;
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
     try {
-      const response = await fetch(API_ENDPOINTS.AUTH_REFRESH, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ refreshToken }),
-        signal: controller.signal,
-      });
-
-      const parsed = await parseResponsePayload(response);
-      if (!response.ok) {
-        clearStoredAuthSession();
-        return null;
-      }
+      const response = await axios.post(
+        getRefreshUrl(),
+        { refreshToken },
+        {
+          timeout: DEFAULT_TIMEOUT_MS,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+        }
+      );
 
       const { accessToken, refreshToken: rotatedRefreshToken, isExplicitFailure } =
-        extractTokenFields(parsed);
+        extractTokenFields(response.data);
 
       if (isExplicitFailure || !isAuthTokenValid(accessToken)) {
-        clearStoredAuthSession();
         return null;
       }
 
@@ -238,7 +256,6 @@ export async function refreshAccessToken(): Promise<string | null> {
     } catch {
       return null;
     } finally {
-      clearTimeout(timer);
       inFlightRefresh = null;
     }
   })();
@@ -246,100 +263,134 @@ export async function refreshAccessToken(): Promise<string | null> {
   return inFlightRefresh;
 }
 
-export interface AuthFetchOptions extends RequestInit {
-  skipAuthRefresh?: boolean;
-}
-
 /**
- * Fetch wrapper that attaches the stored Bearer token and, on HTTP 401,
- * refreshes the access token once via /api/auth/refresh and retries the request once.
+ * Shared Axios instance configured with Bearer token injection and
+ * automatic HTTP 401 token refresh + single retry.
  */
-export async function fetchWithAuth(
-  url: string,
-  options: AuthFetchOptions = {}
-): Promise<Response> {
-  const { skipAuthRefresh = false, headers: customHeaders, ...fetchOptions } = options;
+export const axiosInstance = axios.create({
+  timeout: DEFAULT_TIMEOUT_MS,
+  headers: {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  },
+});
 
-  const buildHeaders = (overrideAccessToken?: string | null): Headers => {
-    const headers = new Headers(customHeaders);
-    if (!headers.has("Content-Type") && !(fetchOptions.body instanceof FormData)) {
-      headers.set("Content-Type", "application/json");
+axiosInstance.interceptors.request.use((config) => {
+  const headers = AxiosHeaders.from(config.headers);
+  if (!headers.has("Authorization")) {
+    const token = getStoredAccessToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
     }
-    if (!headers.has("Accept")) {
-      headers.set("Accept", "application/json");
+  }
+  config.headers = headers;
+  return config;
+});
+
+axiosInstance.interceptors.response.use(
+  (response) => response,
+  async (error: unknown) => {
+    if (!axios.isAxiosError(error)) {
+      return Promise.reject(error);
     }
 
-    if (overrideAccessToken) {
-      headers.set("Authorization", `Bearer ${overrideAccessToken}`);
-    } else if (!headers.has("Authorization")) {
-      const token = getStoredAccessToken();
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
+    const axiosError = error as AxiosError;
+    const originalRequest = axiosError.config as InternalAuthAxiosRequestConfig | undefined;
+
+    if (
+      axiosError.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._authRetried &&
+      !originalRequest.skipAuthRefresh &&
+      !isRefreshEndpointUrl(originalRequest.url) &&
+      typeof window !== "undefined"
+    ) {
+      originalRequest._authRetried = true;
+      const newAccessToken = await refreshAccessToken();
+      if (newAccessToken) {
+        const headers = AxiosHeaders.from(originalRequest.headers);
+        headers.set("Authorization", `Bearer ${newAccessToken}`);
+        originalRequest.headers = headers;
+        return axiosInstance.request(originalRequest);
       }
     }
 
-    return headers;
-  };
+    return Promise.reject(error);
+  }
+);
 
-  const response = await fetch(url, {
-    ...fetchOptions,
-    headers: buildHeaders(),
-  });
-
-  const isRefreshEndpoint =
-    url === API_ENDPOINTS.AUTH_REFRESH || url.endsWith("/api/auth/refresh");
-
-  if (
-    response.status === 401 &&
-    !skipAuthRefresh &&
-    !isRefreshEndpoint &&
-    typeof window !== "undefined"
-  ) {
-    const newAccessToken = await refreshAccessToken();
-    if (newAccessToken) {
-      // Retry the original request at most once with the refreshed access token
-      return fetch(url, {
-        ...fetchOptions,
-        headers: buildHeaders(newAccessToken),
-      });
+function extractResponseErrorDetails(
+  parsedData: unknown,
+  status: number,
+  statusText: string
+): { message: string; code: string; details?: unknown } {
+  if (typeof parsedData === "object" && parsedData !== null) {
+    const record = parsedData as Record<string, unknown>;
+    const apiError = record.error as ApiResponse["error"] | undefined;
+    if (apiError && typeof apiError === "object") {
+      return {
+        message: apiError.message || `Request failed with status ${status}`,
+        code: apiError.code || `HTTP_${status}`,
+        details: apiError.details,
+      };
+    }
+    if (typeof record.message === "string" && record.message.trim().length > 0) {
+      return {
+        message: record.message,
+        code: typeof record.code === "string" ? record.code : `HTTP_${status}`,
+      };
     }
   }
 
-  return response;
-}
+  if (typeof parsedData === "string" && parsedData.trim().length > 0) {
+    return {
+      message: parsedData,
+      code: `HTTP_${status}`,
+    };
+  }
 
-export interface ServiceRequestOptions extends AuthFetchOptions {
-  unwrapData?: boolean;
-  errorPrefix?: string;
+  return {
+    message: `API request failed: ${status} ${statusText}`.trim(),
+    code: `HTTP_${status}`,
+  };
 }
 
 /**
- * Performs an authenticated JSON request with automatic 401 token refresh (1 retry)
- * and standardized response unwrapping / error formatting.
+ * Normalizes any Axios or runtime error into a structured ApiError.
  */
-export async function requestWithAuth<T>(
-  url: string,
-  options: ServiceRequestOptions = {}
-): Promise<T> {
-  const { unwrapData = true, errorPrefix = "API error", ...fetchOptions } = options;
-  const response = await fetchWithAuth(url, fetchOptions);
-  const parsedData = await parseResponsePayload(response);
-
-  if (!response.ok) {
-    const errorMsg =
-      typeof parsedData === "object" && parsedData !== null && "message" in parsedData
-        ? String((parsedData as { message: unknown }).message)
-        : typeof parsedData === "string" && parsedData.length > 0
-        ? parsedData
-        : `${errorPrefix}: ${response.status} ${response.statusText}`;
-    const err = new Error(errorMsg);
-    (err as unknown as { status: number }).status = response.status;
-    throw err;
+export function toApiError(err: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): ApiError {
+  if (err instanceof ApiError) {
+    return err;
   }
 
-  if (unwrapData && typeof parsedData === "object" && parsedData !== null && "data" in parsedData) {
-    return (parsedData as { data: T }).data;
+  if (axios.isAxiosError(err)) {
+    if (err.code === "ECONNABORTED" || err.code === "ETIMEDOUT" || err.code === "ERR_CANCELED") {
+      return new ApiError(`Request timed out after ${timeoutMs}ms`, "TIMEOUT", 408, undefined, err);
+    }
+
+    if (err.response) {
+      const errInfo = extractResponseErrorDetails(
+        err.response.data,
+        err.response.status,
+        err.response.statusText
+      );
+      return new ApiError(errInfo.message, errInfo.code, err.response.status, errInfo.details, err);
+    }
+
+    return new ApiError(
+      err.message || "Unknown network error",
+      "NETWORK_ERROR",
+      0,
+      undefined,
+      err
+    );
   }
 
-  return parsedData as T;
+  return new ApiError(
+    err instanceof Error ? err.message : "Unknown network error",
+    "NETWORK_ERROR",
+    0,
+    undefined,
+    err
+  );
 }

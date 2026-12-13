@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { OtpSimulator } from "@/features/otp";
+import { OtpSimulator } from "@/features/otp/components/otp-simulator";
 import {
   ShieldCheck,
   Zap,
@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { siteConfig } from "@/config/site";
+import { API_ENDPOINT_REGISTRY } from "@/constants/api";
+import { resolveBackendUrl } from "@/lib/backend-url";
 
 export default function HomePage() {
   return (
@@ -75,7 +77,7 @@ export default function HomePage() {
               Live Logs
             </Link>
             <Link
-              href="/api/health"
+              href={resolveBackendUrl(API_ENDPOINT_REGISTRY.HEALTH)}
               target="_blank"
               style={{ fontSize: "0.9rem", color: "var(--text-secondary)", fontWeight: 500 }}
             >
@@ -355,7 +357,7 @@ export default function HomePage() {
           <div style={{ display: "flex", gap: "1.5rem" }}>
             <Link href={ROUTES.DASHBOARD}>Management Console</Link>
             <Link href={ROUTES.LOGS}>Audit Ledger</Link>
-            <Link href="/api/health" target="_blank">System Health Probe</Link>
+            <Link href={resolveBackendUrl(API_ENDPOINT_REGISTRY.HEALTH)} target="_blank">System Health Probe</Link>
           </div>
         </div>
       </footer>

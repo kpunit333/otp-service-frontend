@@ -9,14 +9,25 @@ export type OtpStatus = "pending" | "verified" | "expired" | "failed";
 
 export type ProviderName = "twilio" | "aws-sns" | "sendgrid" | "messagebird" | "whatsapp-cloud";
 
+export type OtpDispatchMode = "WAY_1" | "WAY_2" | "BOTH";
+
+export interface OtpUserDto {
+  id?: string;
+  email?: string;
+  phone?: string;
+  countryCode?: string;
+  whatsapp?: string;
+}
+
 /**
- * Payload for /api/otp/v1/test/generate
+ * Payload for /api/otp/v1/test/generate (matches OtpGenerateRequest)
  */
 export interface OtpGeneratePayload {
   secretKey: string;
   purposeId: string;
-  userId: string;
-  channel: Array<OtpChannel | string>;
+  user: OtpUserDto;
+  channels: Array<OtpChannel | string>;
+  dispatchMode?: OtpDispatchMode;
 }
 
 export interface OtpGenerateResponse {
@@ -31,13 +42,12 @@ export interface OtpGenerateResponse {
 }
 
 /**
- * Payload for /api/otp/v1/test/verify
+ * Payload for /api/otp/v1/test/verify (matches OtpVerifyRequest)
  */
 export interface OtpTestVerifyPayload {
   secretKey: string;
-  userId: string;
-  code: string;
-  recipient?: string;
+  user: OtpUserDto;
+  otp: string;
 }
 
 export interface OtpTestVerifyResponse {

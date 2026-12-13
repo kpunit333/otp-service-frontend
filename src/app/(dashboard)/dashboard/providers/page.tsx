@@ -1,5 +1,5 @@
 import React from "react";
-import { GatewayTopology } from "@/features/providers";
+import { GatewayTopology } from "@/features/providers/components/gateway-topology";
 import { Badge } from "@/components/ui/badge";
 
 export const metadata = {

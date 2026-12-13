@@ -1,5 +1,5 @@
-import React, { Suspense } from "react";
-import { AuthCard } from "@/features/auth";
+import React from "react";
+import { AuthCard } from "@/features/auth/components/auth-card";
 
 export const metadata = {
   title: "Sign In | Orion Security",
@@ -7,15 +7,5 @@ export const metadata = {
 };
 
 export default function LoginPage() {
-  return (
-    <Suspense
-      fallback={
-        <div style={{ textAlign: "center", color: "var(--text-muted)", padding: "2rem", fontSize: "0.9rem" }}>
-          Loading sign in console...
-        </div>
-      }
-    >
-      <AuthCard defaultTab="login" />
-    </Suspense>
-  );
+  return <AuthCard defaultTab="login" />;
 }

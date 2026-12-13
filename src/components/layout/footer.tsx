@@ -1,6 +1,8 @@
 import React from "react";
 import Link from "next/link";
 import { siteConfig } from "@/config/site";
+import { API_ENDPOINT_REGISTRY } from "@/constants/api";
+import { resolveBackendUrl } from "@/lib/backend-url";
 
 export function Footer() {
   return (
@@ -21,7 +23,7 @@ export function Footer() {
       </div>
 
       <div style={{ display: "flex", gap: "1.5rem" }}>
-        <Link href="/api/health" target="_blank" style={{ color: "var(--text-secondary)" }}>
+        <Link href={resolveBackendUrl(API_ENDPOINT_REGISTRY.HEALTH)} target="_blank" style={{ color: "var(--text-secondary)" }}>
           Health Check API
         </Link>
         <Link href="/dashboard/simulator" style={{ color: "var(--text-secondary)" }}>

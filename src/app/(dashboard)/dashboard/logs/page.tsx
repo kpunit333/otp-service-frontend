@@ -1,36 +1,14 @@
-"use client";
-
 import React from "react";
-import { OtpLogsTable } from "@/features/otp";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Download } from "lucide-react";
-import { useToast } from "@/providers/toast-provider";
+import { ExportLogsButton } from "@/features/otp/components/export-logs-button";
+import { OtpLogsTable } from "@/features/otp/components/otp-logs-table";
+
+export const metadata = {
+  title: "Verification Audit Ledger",
+  description: "Complete historical log of all challenges dispatched, carrier response latencies, and verification attempts",
+};
 
 export default function LogsPage() {
-  const { showToast } = useToast();
-
-  const handleExport = () => {
-    const dataStr =
-      "data:text/json;charset=utf-8," +
-      encodeURIComponent(
-        JSON.stringify(
-          {
-            exportedAt: new Date().toISOString(),
-            environment: "production",
-            note: "Audit log exported from Orion Security ledger.",
-          },
-          null,
-          2
-        )
-      );
-    const dlAnchor = document.createElement("a");
-    dlAnchor.setAttribute("href", dataStr);
-    dlAnchor.setAttribute("download", `otp_audit_logs_${Date.now()}.json`);
-    dlAnchor.click();
-    showToast("Audit ledger exported successfully", "success");
-  };
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       <div
@@ -54,13 +32,7 @@ export default function LogsPage() {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          leftIcon={<Download size={14} />}
-          onClick={handleExport}
-        >
-          Export Ledger (JSON)
-        </Button>
+        <ExportLogsButton />
       </div>
 
       <OtpLogsTable />

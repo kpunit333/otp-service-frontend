@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
 import { ROUTES } from "@/constants/routes";
+import { hasStoredAuthTokens, setLastVisitedPath } from "@/lib/auth-refresh";
 import { ShieldCheck, Loader2 } from "lucide-react";
 
 interface AuthGuardProps {
@@ -11,8 +12,8 @@ interface AuthGuardProps {
 }
 
 /**
- * Route protection wrapper that ensures only authenticated users
- * can access protected dashboard components and features.
+ * Route protection wrapper that ensures authenticated users (from localStorage or cookies)
+ * remain logged in across reloads and records the last visited route.
  */
 export function AuthGuard({ children }: AuthGuardProps) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -20,8 +21,17 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      const redirectUrl = `${ROUTES.AUTH}?redirect=${encodeURIComponent(pathname || ROUTES.DASHBOARD)}`;
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    const fullPath = `${pathname || ROUTES.DASHBOARD}${search}`;
+
+    if (isAuthenticated) {
+      setLastVisitedPath(fullPath);
+      return;
+    }
+
+    if (!isLoading && !hasStoredAuthTokens()) {
+      setLastVisitedPath(fullPath);
+      const redirectUrl = `${ROUTES.AUTH}?redirect=${encodeURIComponent(fullPath)}`;
       router.replace(redirectUrl);
     }
   }, [isLoading, isAuthenticated, router, pathname]);
@@ -55,7 +65,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", color: "var(--text-secondary)" }}>
           <Loader2 size={18} className="animate-spin" style={{ color: "var(--primary)" }} />
-          <span style={{ fontSize: "0.95rem", fontWeight: 500 }}>Verifying credentials & session...</span>
+          <span style={{ fontSize: "0.95rem", fontWeight: 500 }}>Restoring session...</span>
         </div>
       </div>
     );

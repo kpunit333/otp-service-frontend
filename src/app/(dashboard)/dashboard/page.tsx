@@ -1,16 +1,15 @@
 import React from "react";
 import { StatCard } from "@/components/ui/stat-card";
-import { MetricsChart } from "@/features/analytics";
-import { OtpSimulator, OtpLogsTable } from "@/features/otp";
+import { MetricsChart } from "@/features/analytics/components/metrics-chart";
+import { OtpSimulator } from "@/features/otp/components/otp-simulator";
+import { OtpLogsTable } from "@/features/otp/components/otp-logs-table";
 import { otpEngine } from "@/lib/otp-store";
 import { Send, CheckCircle2, Zap, Clock, ShieldCheck, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { ROUTES } from "@/constants/routes";
 import { Button } from "@/components/ui/button";
 
-export const dynamic = "force-dynamic";
-
-export default async function DashboardPage() {
+export default function DashboardPage() {
   const metrics = otpEngine.getMetrics();
 
   return (

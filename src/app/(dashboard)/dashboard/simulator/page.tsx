@@ -1,5 +1,5 @@
 import React from "react";
-import { OtpSimulator } from "@/features/otp";
+import { OtpSimulator } from "@/features/otp/components/otp-simulator";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Shield, Zap } from "lucide-react";
@@ -80,11 +80,11 @@ export default function SimulatorPage() {
               <strong># 1. Generate:</strong><br />
               curl -X POST http://localhost:5000/api/otp/v1/test/generate \<br />
               &nbsp;&nbsp;-H &quot;Content-Type: application/json&quot; \<br />
-              &nbsp;&nbsp;-d &apos;&#123;&quot;secretKey&quot;: &quot;&lt;PROJECT_KEY&gt;&quot;, &quot;purposeId&quot;: &quot;&lt;PURPOSE_ID&gt;&quot;, &quot;userId&quot;: &quot;+15552348901&quot;, &quot;channel&quot;: [&quot;WHATSAPP&quot;, &quot;EMAIL&quot;, &quot;SMS&quot;]&#125;&apos;<br /><br />
+              &nbsp;&nbsp;-d &apos;&#123;&quot;secretKey&quot;: &quot;&lt;PROJECT_KEY&gt;&quot;, &quot;purposeId&quot;: &quot;&lt;PURPOSE_ID&gt;&quot;, &quot;user&quot;: &#123;&quot;id&quot;: &quot;user_1001&quot;, &quot;email&quot;: &quot;user@company.com&quot;, &quot;countryCode&quot;: &quot;+1&quot;, &quot;phone&quot;: &quot;5552348901&quot;, &quot;whatsapp&quot;: &quot;+15552348901&quot;&#125;, &quot;channels&quot;: [&quot;WHATSAPP&quot;, &quot;EMAIL&quot;, &quot;SMS&quot;]&#125;&apos;<br /><br />
               <strong># 2. Verify:</strong><br />
               curl -X POST http://localhost:5000/api/otp/v1/test/verify \<br />
               &nbsp;&nbsp;-H &quot;Content-Type: application/json&quot; \<br />
-              &nbsp;&nbsp;-d &apos;&#123;&quot;secretKey&quot;: &quot;&lt;PROJECT_KEY&gt;&quot;, &quot;userId&quot;: &quot;+15552348901&quot;, &quot;code&quot;: &quot;123456&quot;&#125;&apos;
+              &nbsp;&nbsp;-d &apos;&#123;&quot;secretKey&quot;: &quot;&lt;PROJECT_KEY&gt;&quot;, &quot;user&quot;: &#123;&quot;id&quot;: &quot;user_1001&quot;, &quot;email&quot;: &quot;user@company.com&quot;, &quot;countryCode&quot;: &quot;+1&quot;, &quot;phone&quot;: &quot;5552348901&quot;, &quot;whatsapp&quot;: &quot;+15552348901&quot;&#125;, &quot;otp&quot;: &quot;123456&quot;&#125;&apos;
             </div>
           </CardContent>
         </Card>

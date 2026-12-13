@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/providers/toast-provider";
 import { ROUTES } from "@/constants/routes";
+import { getLastVisitedPath, isValidRedirectTarget } from "@/lib/auth-refresh";
 import { Building2, Lock, ArrowRight, AlertCircle, Loader2, Mail } from "lucide-react";
 
 interface LoginFormProps {
@@ -54,7 +55,10 @@ export function LoginForm({ onSuccess, onSwitchToSignup, initialIdentifier = "",
         if (onSuccess) {
           onSuccess();
         } else {
-          router.push(redirectTo || ROUTES.DASHBOARD);
+          const target = isValidRedirectTarget(redirectTo)
+            ? redirectTo
+            : getLastVisitedPath(ROUTES.DASHBOARD);
+          router.push(target);
         }
       } else {
         // Show exact error message from the API

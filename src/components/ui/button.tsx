@@ -1,6 +1,4 @@
-"use client";
-
-import React, { forwardRef } from "react";
+import React from "react";
 import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
 
@@ -10,45 +8,39 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   isLoading?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  (
-    {
-      className,
-      variant = "primary",
-      size = "md",
-      isLoading = false,
-      leftIcon,
-      rightIcon,
-      children,
-      disabled,
-      style,
-      ...props
-    },
-    ref
-  ) => {
-    return (
-      <button
-        ref={ref}
-        disabled={disabled || isLoading}
-        className={cn(
-          "btn-component",
-          `btn-${variant}`,
-          `btn-${size}`,
-          className
-        )}
-        style={style}
-        {...props}
-      >
-        {isLoading && <Loader2 size={16} className="animate-spin" />}
-        {!isLoading && leftIcon}
-        <span>{children}</span>
-        {!isLoading && rightIcon}
-      </button>
-    );
-  }
-);
-
-Button.displayName = "Button";
-
+export function Button({
+  className,
+  variant = "primary",
+  size = "md",
+  isLoading = false,
+  leftIcon,
+  rightIcon,
+  children,
+  disabled,
+  style,
+  ref,
+  ...props
+}: ButtonProps) {
+  return (
+    <button
+      ref={ref}
+      disabled={disabled || isLoading}
+      className={cn(
+        "btn-component",
+        `btn-${variant}`,
+        `btn-${size}`,
+        className
+      )}
+      style={style}
+      {...props}
+    >
+      {isLoading && <Loader2 size={16} className="animate-spin" />}
+      {!isLoading && leftIcon}
+      <span>{children}</span>
+      {!isLoading && rightIcon}
+    </button>
+  );
+}

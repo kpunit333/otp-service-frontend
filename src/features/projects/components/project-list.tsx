@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Project, CreateProjectPayload, UpdateProjectPayload } from "@/types/project";
 import { projectService } from "../services/project-service";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -229,16 +229,27 @@ export function DistributionChannelSelector({
 }
 
 
-export function ProjectList() {
+interface ProjectListProps {
+  initialProjects?: Project[];
+  initialOrgCode?: string;
+  hasInitialData?: boolean;
+}
+
+export function ProjectList({
+  initialProjects = [],
+  initialOrgCode = "",
+  hasInitialData = false,
+}: ProjectListProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
   const { copy, isCopied } = useClipboard();
 
-  // Active organization code (from session or custom prompt)
-  const [orgCode, setOrgCode] = useState<string>(user?.code || "");
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  // Active organization code (from SSR session, client session, or custom prompt)
+  const [orgCode, setOrgCode] = useState<string>(initialOrgCode || user?.code || "");
+  const [projects, setProjects] = useState<Project[]>(initialProjects);
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const skipInitialFetchRef = useRef<boolean>(hasInitialData);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
@@ -317,6 +328,10 @@ export function ProjectList() {
   };
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     loadProjects();
   }, [orgCode]);
 

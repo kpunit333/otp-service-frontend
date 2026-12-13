@@ -1,5 +1,5 @@
 import React from "react";
-import { ApiKeyList } from "@/features/api-keys";
+import { ApiKeyList } from "@/features/api-keys/components/api-key-list";
 
 export const metadata = {
   title: "API Credentials & Rate Limits",

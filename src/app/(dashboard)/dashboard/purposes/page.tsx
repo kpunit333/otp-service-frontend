@@ -1,5 +1,5 @@
 import React from "react";
-import { PurposeList } from "@/features/purposes";
+import { PurposeList } from "@/features/purposes/components/purpose-list";
 
 export const metadata = {
   title: "Purposes & Intents",

@@ -1,5 +1,15 @@
 export type AuthMode = "login" | "signup";
 
+export interface User {
+  id?: number | string;
+  organizationId?: number | string;
+  organization_id?: number | string;
+  code: string;
+  name: string;
+  email?: string;
+  status: string;
+}
+
 export interface OrganizationLoginRequest {
   code: string;
   email: string;
