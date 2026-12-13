@@ -13,6 +13,7 @@ export interface RequestOptions {
   timeoutMs?: number;
   retries?: number;
   skipAuthRefresh?: boolean;
+  authRefreshMaxRetries?: number;
   signal?: AbortSignal;
 }
 
@@ -31,6 +32,7 @@ export async function apiClient<T = unknown>(
     timeoutMs = 10000,
     retries = 1,
     skipAuthRefresh = false,
+    authRefreshMaxRetries,
     headers,
     signal,
   } = options;
@@ -51,6 +53,7 @@ export async function apiClient<T = unknown>(
         timeout: timeoutMs,
         signal,
         skipAuthRefresh,
+        authRefreshMaxRetries,
       };
 
       const response = await axiosInstance.request<unknown>(config);

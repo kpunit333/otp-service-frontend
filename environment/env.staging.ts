@@ -11,4 +11,5 @@ export const env: AppEnv = {
   otpCodeLength: 6,
   otpMaxAttempts: 3,
   otpResendCooldownSeconds: 120, // 2 minutes resend counter
+  authRefreshMaxRetries: 1,
 };

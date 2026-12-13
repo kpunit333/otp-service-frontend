@@ -9,4 +9,5 @@ export interface AppEnv {
   otpCodeLength: number;
   otpMaxAttempts: number;
   otpResendCooldownSeconds: number;
+  authRefreshMaxRetries: number;
 }

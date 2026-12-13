@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Purpose, CreatePurposePayload, UpdatePurposePayload } from "@/types/purpose";
 import { purposeService } from "../services/purpose-service";
 import { ExpirationDatePicker } from "./expiration-date-picker";
@@ -45,13 +45,14 @@ export function PurposeList({
   const { showToast } = useToast();
   const { copy, isCopied } = useClipboard();
 
-  // Active organization code (from SSR session, client session, or custom prompt)
-  const [orgCode, setOrgCode] = useState<string>(initialOrgCode || user?.code || "");
+  // Active organization code (from session or prop)
+  const orgCode = initialOrgCode || user?.code || "";
   const [purposes, setPurposes] = useState<Purpose[]>(initialPurposes);
-  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData);
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData && Boolean(orgCode));
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const skipInitialFetchRef = useRef<boolean>(hasInitialData);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Create Purpose Modal State
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
@@ -81,18 +82,10 @@ export function PurposeList({
   const [deletingPurpose, setDeletingPurpose] = useState<Purpose | null>(null);
   const [isSubmittingDelete, setIsSubmittingDelete] = useState<boolean>(false);
 
-  // Sync orgCode if user updates in session
-  useEffect(() => {
-    if (user?.code && !orgCode) {
-      setOrgCode(user.code);
-    }
-  }, [user?.code, orgCode]);
-
-  // Load Purposes from API
-  const loadPurposes = async (silent = false) => {
-    const currentOrg = orgCode.trim() || user?.code || "";
+  // Load Purposes from API (used for manual refresh and post-mutation reload)
+  const loadPurposes = useCallback(async (silent = false) => {
+    const currentOrg = orgCode.trim();
     if (!currentOrg) {
-      setIsLoading(false);
       return;
     }
 
@@ -107,18 +100,44 @@ export function PurposeList({
       console.warn("Purpose fetch error:", msg);
       showToast(msg, "warning", "Organization Service");
     } finally {
+      setNowMs(Date.now());
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, [orgCode, showToast]);
 
   useEffect(() => {
     if (skipInitialFetchRef.current) {
       skipInitialFetchRef.current = false;
       return;
     }
-    loadPurposes();
-  }, [orgCode]);
+    const currentOrg = orgCode.trim();
+    if (!currentOrg) return;
+
+    let cancelled = false;
+    purposeService
+      .getPurposes(currentOrg)
+      .then((data) => {
+        if (cancelled) return;
+        setPurposes(Array.isArray(data) ? data : []);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : "Failed to retrieve purposes";
+        console.warn("Purpose fetch error:", msg);
+        showToast(msg, "warning", "Organization Service");
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setNowMs(Date.now());
+        setIsLoading(false);
+        setIsRefreshing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgCode, showToast]);
 
   // Open Create Modal helper
   const handleOpenCreate = () => {
@@ -267,7 +286,7 @@ export function PurposeList({
   // Expiration helper
   const isExpired = (expireAt?: string | null) => {
     if (!expireAt) return false;
-    return new Date(expireAt).getTime() < Date.now();
+    return new Date(expireAt).getTime() < nowMs;
   };
 
   return (

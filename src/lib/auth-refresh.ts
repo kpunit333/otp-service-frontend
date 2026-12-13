@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosHeaders, AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
+import { env } from "../../environment/env";
 import { API_ENDPOINT_REGISTRY } from "@/constants/api";
 import { ROUTES } from "@/constants/routes";
 import { STORAGE_KEYS } from "@/constants/storage";
@@ -27,13 +28,25 @@ let inFlightRefresh: Promise<string | null> | null = null;
 
 export interface AuthAxiosRequestConfig<D = unknown> extends AxiosRequestConfig<D> {
   skipAuthRefresh?: boolean;
+  authRefreshMaxRetries?: number;
+  _authRetryCount?: number;
   _authRetried?: boolean;
 }
 
 interface InternalAuthAxiosRequestConfig extends InternalAxiosRequestConfig {
   skipAuthRefresh?: boolean;
+  authRefreshMaxRetries?: number;
+  _authRetryCount?: number;
   _authRetried?: boolean;
 }
+
+export function resolveAuthRefreshMaxRetries(override?: number): number {
+  const configured = override ?? env.authRefreshMaxRetries ?? 1;
+  if (!Number.isFinite(configured)) return 1;
+  return Math.max(0, Math.floor(configured));
+}
+
+export const DEFAULT_AUTH_REFRESH_MAX_RETRIES = resolveAuthRefreshMaxRetries();
 
 function getRefreshUrl(): string {
   return resolveBackendUrl(API_ENDPOINT_REGISTRY.AUTH_REFRESH);
@@ -213,10 +226,11 @@ export function clearStoredAuthSession(options: { emitEvent?: boolean } = {}): v
 
 /**
  * Exchanges the stored refreshToken for a new access token via POST /api/auth/refresh using Axios.
+ * Retries the refresh call up to `env.authRefreshMaxRetries` times (default 1) if it fails.
  * Deduplicates concurrent refresh calls into a single in-flight request.
  * Never clears stored tokens on reload or transient failures so sessions persist at least 1 week.
  */
-export async function refreshAccessToken(): Promise<string | null> {
+export async function refreshAccessToken(maxRetries?: number): Promise<string | null> {
   if (typeof window === "undefined") {
     return null;
   }
@@ -225,47 +239,157 @@ export async function refreshAccessToken(): Promise<string | null> {
     return inFlightRefresh;
   }
 
+  const resolvedMaxRetries = resolveAuthRefreshMaxRetries(maxRetries);
+
   inFlightRefresh = (async (): Promise<string | null> => {
     const refreshToken = getStoredRefreshToken();
     if (!refreshToken) {
       return null;
     }
 
-    try {
-      const response = await axios.post(
-        getRefreshUrl(),
-        { refreshToken },
-        {
-          timeout: DEFAULT_TIMEOUT_MS,
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
+    let attempt = 0;
+    while (attempt <= resolvedMaxRetries) {
+      attempt += 1;
+      try {
+        const response = await axios.post(
+          getRefreshUrl(),
+          { refreshToken },
+          {
+            timeout: DEFAULT_TIMEOUT_MS,
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+          }
+        );
+
+        const { accessToken, refreshToken: rotatedRefreshToken, isExplicitFailure } =
+          extractTokenFields(response.data);
+
+        if (!isExplicitFailure && isAuthTokenValid(accessToken)) {
+          setStoredAuthTokens(accessToken, rotatedRefreshToken);
+          return accessToken;
         }
-      );
-
-      const { accessToken, refreshToken: rotatedRefreshToken, isExplicitFailure } =
-        extractTokenFields(response.data);
-
-      if (isExplicitFailure || !isAuthTokenValid(accessToken)) {
-        return null;
+      } catch {
+        // Retry /api/auth/refresh up to resolvedMaxRetries if failed
       }
 
-      setStoredAuthTokens(accessToken, rotatedRefreshToken);
-      return accessToken;
-    } catch {
-      return null;
-    } finally {
-      inFlightRefresh = null;
+      if (attempt <= resolvedMaxRetries) {
+        await new Promise((res) => setTimeout(res, attempt * 250));
+      }
     }
-  })();
+
+    return null;
+  })().finally(() => {
+    inFlightRefresh = null;
+  });
 
   return inFlightRefresh;
 }
 
+function isUnauthorizedStatusError(error: unknown): boolean {
+  if (axios.isAxiosError(error)) {
+    return error.response?.status === 401;
+  }
+  if (error instanceof ApiError) {
+    return error.status === 401;
+  }
+  if (typeof error === "object" && error !== null && "status" in error) {
+    return (error as { status?: unknown }).status === 401;
+  }
+  return false;
+}
+
+export interface AuthRefreshRetryOptions {
+  maxRetries?: number;
+  skipAuthRefresh?: boolean;
+  requestUrl?: string;
+}
+
+/**
+ * Common handler that executes any async request with the current access token and,
+ * on HTTP 401, calls /api/auth/refresh (retrying refresh up to `env.authRefreshMaxRetries` times).
+ * Never retries the original request without a valid access token; if refresh succeeds,
+ * retries the original request one final time with the new access token.
+ */
+export async function withAuthRefreshRetry<T>(
+  execute: (accessToken: string, attempt: number) => Promise<T>,
+  options: AuthRefreshRetryOptions = {}
+): Promise<T> {
+  const maxRefreshRetries = resolveAuthRefreshMaxRetries(options.maxRetries);
+  const accessToken = getStoredAccessToken() ?? "";
+
+  try {
+    return await execute(accessToken, 0);
+  } catch (error: unknown) {
+    const canRefresh =
+      typeof window !== "undefined" &&
+      isUnauthorizedStatusError(error) &&
+      !options.skipAuthRefresh &&
+      !isRefreshEndpointUrl(options.requestUrl);
+
+    if (!canRefresh) {
+      throw error;
+    }
+
+    const newAccessToken = await refreshAccessToken(maxRefreshRetries);
+    // Do not retry the original request without a valid access token
+    if (!newAccessToken || !isAuthTokenValid(newAccessToken)) {
+      throw error;
+    }
+
+    // Refresh succeeded: retry the original request one last time with the new access token
+    return execute(newAccessToken, 1);
+  }
+}
+
+/**
+ * Common Axios 401 handler that calls /api/auth/refresh with the stored refreshToken
+ * (retrying failed refresh attempts up to `env.authRefreshMaxRetries` times).
+ * Never retries the original request without a valid access token, and if refresh succeeds,
+ * retries the original request one last time with the new access token.
+ */
+export async function handleAuthRefreshRetry(error: unknown): Promise<unknown> {
+  if (!axios.isAxiosError(error)) {
+    return Promise.reject(error);
+  }
+
+  const axiosError = error as AxiosError;
+  const originalRequest = axiosError.config as InternalAuthAxiosRequestConfig | undefined;
+
+  if (
+    axiosError.response?.status === 401 &&
+    originalRequest &&
+    !originalRequest._authRetried &&
+    !originalRequest.skipAuthRefresh &&
+    !isRefreshEndpointUrl(originalRequest.url) &&
+    typeof window !== "undefined"
+  ) {
+    const refreshToken = getStoredRefreshToken();
+    if (!refreshToken) {
+      // Do not retry original request without access/refresh token
+      return Promise.reject(error);
+    }
+
+    // Ensure the original request is only ever retried at most once (final attempt)
+    originalRequest._authRetried = true;
+    originalRequest._authRetryCount = 1;
+
+    const newAccessToken = await refreshAccessToken(originalRequest.authRefreshMaxRetries);
+    if (newAccessToken && isAuthTokenValid(newAccessToken)) {
+      const headers = AxiosHeaders.from(originalRequest.headers);
+      headers.set("Authorization", `Bearer ${newAccessToken}`);
+      originalRequest.headers = headers;
+      return axiosInstance.request(originalRequest);
+    }
+  }
+
+  return Promise.reject(error);
+}
+
 /**
  * Shared Axios instance configured with Bearer token injection and
- * automatic HTTP 401 token refresh + single retry.
+ * automatic HTTP 401 token refresh + retry up to `env.authRefreshMaxRetries`.
  */
 export const axiosInstance = axios.create({
   timeout: DEFAULT_TIMEOUT_MS,
@@ -289,34 +413,7 @@ axiosInstance.interceptors.request.use((config) => {
 
 axiosInstance.interceptors.response.use(
   (response) => response,
-  async (error: unknown) => {
-    if (!axios.isAxiosError(error)) {
-      return Promise.reject(error);
-    }
-
-    const axiosError = error as AxiosError;
-    const originalRequest = axiosError.config as InternalAuthAxiosRequestConfig | undefined;
-
-    if (
-      axiosError.response?.status === 401 &&
-      originalRequest &&
-      !originalRequest._authRetried &&
-      !originalRequest.skipAuthRefresh &&
-      !isRefreshEndpointUrl(originalRequest.url) &&
-      typeof window !== "undefined"
-    ) {
-      originalRequest._authRetried = true;
-      const newAccessToken = await refreshAccessToken();
-      if (newAccessToken) {
-        const headers = AxiosHeaders.from(originalRequest.headers);
-        headers.set("Authorization", `Bearer ${newAccessToken}`);
-        originalRequest.headers = headers;
-        return axiosInstance.request(originalRequest);
-      }
-    }
-
-    return Promise.reject(error);
-  }
+  (error: unknown) => handleAuthRefreshRetry(error)
 );
 
 function extractResponseErrorDetails(

@@ -22,6 +22,7 @@ export interface ApiRequestOptions<TData = unknown> {
   timeoutMs?: number;
   retries?: number;
   skipAuthRefresh?: boolean;
+  authRefreshMaxRetries?: number;
   unwrapData?: boolean;
   signal?: AbortSignal;
 }
@@ -82,6 +83,7 @@ export async function commonApiHandler<TResponse = unknown, TData = unknown>(
     timeoutMs = DEFAULT_TIMEOUT_MS,
     retries,
     skipAuthRefresh = false,
+    authRefreshMaxRetries,
     unwrapData = true,
     signal,
   } = input;
@@ -115,6 +117,7 @@ export async function commonApiHandler<TResponse = unknown, TData = unknown>(
         timeout: timeoutMs,
         signal,
         skipAuthRefresh,
+        authRefreshMaxRetries,
       };
 
       const response = await axiosInstance.request<unknown>(requestConfig);

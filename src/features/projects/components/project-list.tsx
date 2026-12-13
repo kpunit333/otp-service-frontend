@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Project, CreateProjectPayload, UpdateProjectPayload } from "@/types/project";
 import { projectService } from "../services/project-service";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -244,10 +244,10 @@ export function ProjectList({
   const { showToast } = useToast();
   const { copy, isCopied } = useClipboard();
 
-  // Active organization code (from SSR session, client session, or custom prompt)
-  const [orgCode, setOrgCode] = useState<string>(initialOrgCode || user?.code || "");
+  // Active organization code (from session or prop)
+  const orgCode = initialOrgCode || user?.code || "";
   const [projects, setProjects] = useState<Project[]>(initialProjects);
-  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData);
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialData && Boolean(orgCode));
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const skipInitialFetchRef = useRef<boolean>(hasInitialData);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -295,16 +295,9 @@ export function ProjectList({
     setIsCreateOpen(true);
   };
 
-  // Sync orgCode if user updates in session
-  useEffect(() => {
-    if (user?.code && !orgCode) {
-      setOrgCode(user.code);
-    }
-  }, [user?.code, orgCode]);
-
-  // Load Projects from API
-  const loadProjects = async (silent = false) => {
-    const currentOrg = orgCode.trim() || user?.code || "";
+  // Load Projects from API (used for manual refresh and post-mutation reload)
+  const loadProjects = useCallback(async (silent = false) => {
+    const currentOrg = orgCode.trim();
     if (!currentOrg) {
       setIsLoading(false);
       return;
@@ -320,636 +313,659 @@ export function ProjectList({
       const msg = err instanceof Error ? err.message : "Failed to retrieve projects";
       console.warn("Project fetch error:", msg);
       showToast(msg, "warning", "Organization Service");
-      // Keep existing list or initialize empty
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, [orgCode, showToast]);
 
   useEffect(() => {
     if (skipInitialFetchRef.current) {
       skipInitialFetchRef.current = false;
       return;
     }
-    loadProjects();
-  }, [orgCode]);
-
-  // Toggle secret visibility for a specific project
-  const toggleSecretVisibility = (projectCode: string) => {
-    setRevealedSecrets((prev) => ({
-      ...prev,
-      [projectCode]: !prev[projectCode],
-    }));
-  };
-
-  // Handle Create Project Submit
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const currentOrg = orgCode.trim() || user?.code;
-    if (!currentOrg) {
-      showToast("Organization code is required to create a project.", "warning");
-      return;
-    }
-    if (!createForm.name.trim()) {
-      showToast("Project name is required.", "warning");
-      return;
-    }
-    if (!createForm.email.trim()) {
-      showToast("Project email is required.", "warning");
-      return;
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(createForm.email.trim())) {
-      showToast("Please enter a valid email address.", "warning");
-      return;
-    }
-    if (!createForm.password) {
-      showToast("Project password is required.", "warning");
-      return;
-    }
-
-    setIsSubmittingCreate(true);
-    try {
-      const created = await projectService.createProject(currentOrg, {
-        name: createForm.name.trim(),
-        email: createForm.email.trim(),
-        password: createForm.password,
-        description: createForm.description?.trim() || "",
-        channels: createForm.channels || [],
-      });
-
-      showToast(`Project '${created.name || createForm.name}' created successfully`, "success", "Project Provisioned");
-      setIsCreateOpen(false);
-      setCreateForm({ name: "", email: user?.email || "", password: "", description: "", channels: ["EMAIL", "SMS", "WHATSAPP"] });
-      loadProjects(true);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to create project";
-      showToast(msg, "error", "Creation Failed");
-    } finally {
-      setIsSubmittingCreate(false);
-    }
-  };
-
-  // Handle Edit Project Submit
-  const handleEditSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingProject) return;
-    const currentOrg = orgCode.trim() || user?.code;
+    const currentOrg = orgCode.trim();
     if (!currentOrg) return;
 
-    setIsSubmittingEdit(true);
-    try {
-      await projectService.updateProject(currentOrg, editingProject.code, {
-        name: editForm.name?.trim(),
-        description: editForm.description?.trim(),
-        status: editForm.status,
-        channels: editForm.channels || [],
+    let cancelled = false;
+    projectService
+      .getProjects(currentOrg)
+      .then((data) => {
+        if (cancelled) return;
+        setProjects(Array.isArray(data) ? data : []);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : "Failed to retrieve projects";
+        console.warn("Project fetch error:", msg);
+        showToast(msg, "warning", "Organization Service");
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsLoading(false);
+        setIsRefreshing(false);
       });
 
-      // Optimistically update project in state
-      setProjects((prev) =>
-        prev.map((item) =>
-          item.code === editingProject.code
-            ? {
-              ...item,
-              name: editForm.name?.trim() || item.name,
-              description: editForm.description?.trim(),
-              status: editForm.status || item.status,
-              channels: editForm.channels || [],
-              updatedAt: new Date().toISOString(),
-            }
-            : item
-        )
-      );
+    return () => {
+      cancelled = true;
+    };
+  }, [orgCode, showToast]);
 
-      showToast("Project updated successfully", "success", "Success");
-      setIsEditOpen(false);
-      setEditingProject(null);
-      loadProjects(true);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update project";
-      showToast(msg, "error", "Update Failed");
-    } finally {
-      setIsSubmittingEdit(false);
-    }
-  };
+// Toggle secret visibility for a specific project
+const toggleSecretVisibility = (projectCode: string) => {
+  setRevealedSecrets((prev) => ({
+    ...prev,
+    [projectCode]: !prev[projectCode],
+  }));
+};
 
-  // Handle Delete Project Submit
-  const handleDeleteSubmit = async () => {
-    if (!deletingProject) return;
-    const currentOrg = orgCode.trim() || user?.code;
-    if (!currentOrg) return;
+// Handle Create Project Submit
+const handleCreateSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  const currentOrg = orgCode.trim() || user?.code;
+  if (!currentOrg) {
+    showToast("Organization code is required to create a project.", "warning");
+    return;
+  }
+  if (!createForm.name.trim()) {
+    showToast("Project name is required.", "warning");
+    return;
+  }
+  if (!createForm.email.trim()) {
+    showToast("Project email is required.", "warning");
+    return;
+  }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(createForm.email.trim())) {
+    showToast("Please enter a valid email address.", "warning");
+    return;
+  }
+  if (!createForm.password) {
+    showToast("Project password is required.", "warning");
+    return;
+  }
 
-    setIsSubmittingDelete(true);
-    try {
-      await projectService.deleteProject(currentOrg, deletingProject.code);
-      showToast(`Project '${deletingProject.name}' (${deletingProject.code}) deleted.`, "info", "Project Removed");
-      setIsDeleteOpen(false);
-      setDeletingProject(null);
-      loadProjects(true);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to delete project";
-      showToast(msg, "error", "Deletion Failed");
-    } finally {
-      setIsSubmittingDelete(false);
-    }
-  };
-
-  // Filtered project list
-  const filteredProjects = useMemo(() => {
-    return projects.filter((item) => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        (item.name || "").toLowerCase().includes(q) ||
-        (item.code || "").toLowerCase().includes(q) ||
-        (item.email || "").toLowerCase().includes(q) ||
-        (item.description || "").toLowerCase().includes(q) ||
-        (item.channels || []).some((c) => c.toLowerCase().includes(q));
-
-      const matchesStatus =
-        statusFilter === "ALL" ||
-        (item.status || "").toUpperCase() === statusFilter.toUpperCase();
-
-      return matchesSearch && matchesStatus;
+  setIsSubmittingCreate(true);
+  try {
+    const created = await projectService.createProject(currentOrg, {
+      name: createForm.name.trim(),
+      email: createForm.email.trim(),
+      password: createForm.password,
+      description: createForm.description?.trim() || "",
+      channels: createForm.channels || [],
     });
-  }, [projects, searchQuery, statusFilter]);
 
-  const getStatusBadge = (status: string) => {
-    const s = (status || "").toUpperCase();
-    if (s === "ACTIVE") return <Badge variant="success">Active</Badge>;
-    if (s === "INACTIVE") return <Badge variant="warning">Inactive</Badge>;
-    if (s === "SUSPENDED" || s === "REVOKED") return <Badge variant="danger">{status}</Badge>;
-    return <Badge variant="neutral">{status || "Active"}</Badge>;
-  };
+    showToast(`Project '${created.name || createForm.name}' created successfully`, "success", "Project Provisioned");
+    setIsCreateOpen(false);
+    setCreateForm({ name: "", email: user?.email || "", password: "", description: "", channels: ["EMAIL", "SMS", "WHATSAPP"] });
+    loadProjects(true);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to create project";
+    showToast(msg, "error", "Creation Failed");
+  } finally {
+    setIsSubmittingCreate(false);
+  }
+};
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Header and Controls */}
-      <div
-        className="glass-card"
-        style={{
-          padding: "1.25rem 1.5rem",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-        }}
-      >
-        {/* Organization Scope Indicator */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div
-            style={{
-              width: "42px",
-              height: "42px",
-              borderRadius: "var(--radius-md)",
-              background: "linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(6, 182, 212, 0.2) 100%)",
-              border: "1px solid rgba(99, 102, 241, 0.4)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "var(--primary-light)",
-            }}
-          >
-            <FolderKanban size={22} />
-          </div>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <h2 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0 }}>Organization Projects</h2>
-              <Badge variant="primary">{filteredProjects.length} Projects</Badge>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.2rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-              <Building2 size={13} />
-              <span>Scope:</span>
-              <code style={{ color: "var(--accent-cyan)", fontFamily: "var(--font-mono)", fontWeight: 600 }}>
-                {orgCode || user?.code || "Default Organization"}
-              </code>
-            </div>
-          </div>
+// Handle Edit Project Submit
+const handleEditSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  if (!editingProject) return;
+  const currentOrg = orgCode.trim() || user?.code;
+  if (!currentOrg) return;
+
+  setIsSubmittingEdit(true);
+  try {
+    await projectService.updateProject(currentOrg, editingProject.code, {
+      name: editForm.name?.trim(),
+      description: editForm.description?.trim(),
+      status: editForm.status,
+      channels: editForm.channels || [],
+    });
+
+    // Optimistically update project in state
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.code === editingProject.code
+          ? {
+            ...item,
+            name: editForm.name?.trim() || item.name,
+            description: editForm.description?.trim(),
+            status: editForm.status || item.status,
+            channels: editForm.channels || [],
+            updatedAt: new Date().toISOString(),
+          }
+          : item
+      )
+    );
+
+    showToast("Project updated successfully", "success", "Success");
+    setIsEditOpen(false);
+    setEditingProject(null);
+    loadProjects(true);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to update project";
+    showToast(msg, "error", "Update Failed");
+  } finally {
+    setIsSubmittingEdit(false);
+  }
+};
+
+// Handle Delete Project Submit
+const handleDeleteSubmit = async () => {
+  if (!deletingProject) return;
+  const currentOrg = orgCode.trim() || user?.code;
+  if (!currentOrg) return;
+
+  setIsSubmittingDelete(true);
+  try {
+    await projectService.deleteProject(currentOrg, deletingProject.code);
+    showToast(`Project '${deletingProject.name}' (${deletingProject.code}) deleted.`, "info", "Project Removed");
+    setIsDeleteOpen(false);
+    setDeletingProject(null);
+    loadProjects(true);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Failed to delete project";
+    showToast(msg, "error", "Deletion Failed");
+  } finally {
+    setIsSubmittingDelete(false);
+  }
+};
+
+// Filtered project list
+const filteredProjects = useMemo(() => {
+  return projects.filter((item) => {
+    const q = searchQuery.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      (item.name || "").toLowerCase().includes(q) ||
+      (item.code || "").toLowerCase().includes(q) ||
+      (item.email || "").toLowerCase().includes(q) ||
+      (item.description || "").toLowerCase().includes(q) ||
+      (item.channels || []).some((c) => c.toLowerCase().includes(q));
+
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (item.status || "").toUpperCase() === statusFilter.toUpperCase();
+
+    return matchesSearch && matchesStatus;
+  });
+}, [projects, searchQuery, statusFilter]);
+
+const getStatusBadge = (status: string) => {
+  const s = (status || "").toUpperCase();
+  if (s === "ACTIVE") return <Badge variant="success">Active</Badge>;
+  if (s === "INACTIVE") return <Badge variant="warning">Inactive</Badge>;
+  if (s === "SUSPENDED" || s === "REVOKED") return <Badge variant="danger">{status}</Badge>;
+  return <Badge variant="neutral">{status || "Active"}</Badge>;
+};
+
+return (
+  <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+    {/* Header and Controls */}
+    <div
+      className="glass-card"
+      style={{
+        padding: "1.25rem 1.5rem",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "1rem",
+      }}
+    >
+      {/* Organization Scope Indicator */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div
+          style={{
+            width: "42px",
+            height: "42px",
+            borderRadius: "var(--radius-md)",
+            background: "linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(6, 182, 212, 0.2) 100%)",
+            border: "1px solid rgba(99, 102, 241, 0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--primary-light)",
+          }}
+        >
+          <FolderKanban size={22} />
         </div>
-
-        {/* Action Controls */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          {/* Refresh Button */}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => loadProjects(true)}
-            disabled={isRefreshing}
-            title="Reload from API"
-          >
-            <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
-          </Button>
-
-          {/* Create Project Button */}
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleOpenCreate}
-            leftIcon={<Plus size={16} />}
-          >
-            New Project
-          </Button>
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <h2 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0 }}>Organization Projects</h2>
+            <Badge variant="primary">{filteredProjects.length} Projects</Badge>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.2rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+            <Building2 size={13} />
+            <span>Scope:</span>
+            <code style={{ color: "var(--accent-cyan)", fontFamily: "var(--font-mono)", fontWeight: 600 }}>
+              {orgCode || user?.code || "Default Organization"}
+            </code>
+          </div>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
-          <Input
-            placeholder="Search by project name, code, email, or description..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            leftIcon={<Search size={16} color="var(--text-muted)" />}
-          />
-        </div>
-      </div>
+      {/* Action Controls */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+        {/* Refresh Button */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => loadProjects(true)}
+          disabled={isRefreshing}
+          title="Reload from API"
+        >
+          <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
+        </Button>
 
-      {/* Projects Table */}
-      <TableContainer>
-        <Table>
-          <TableHead>
+        {/* Create Project Button */}
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleOpenCreate}
+          leftIcon={<Plus size={16} />}
+        >
+          New Project
+        </Button>
+      </div>
+    </div>
+
+    {/* Filter and Search Bar */}
+    <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
+        <Input
+          placeholder="Search by project name, code, email, or description..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          leftIcon={<Search size={16} color="var(--text-muted)" />}
+        />
+      </div>
+    </div>
+
+    {/* Projects Table */}
+    <TableContainer>
+      <Table>
+        <TableHead>
+          <TableRow>
+            <TableHeader style={{ width: "20%" }}>Project</TableHeader>
+            <TableHeader style={{ width: "13%" }}>Project Code</TableHeader>
+            <TableHeader style={{ width: "15%" }}>Secret Key</TableHeader>
+            <TableHeader style={{ width: "10%", whiteSpace: "nowrap" }}>Channels</TableHeader>
+            <TableHeader style={{ width: "9%" }}>Status</TableHeader>
+            <TableHeader style={{ width: "19%" }}>Description</TableHeader>
+            <TableHeader style={{ width: "9%", whiteSpace: "nowrap" }}>Created Date</TableHeader>
+            <TableHeader style={{ width: "5%", textAlign: "right" }}>Actions</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {isLoading ? (
             <TableRow>
-              <TableHeader style={{ width: "20%" }}>Project</TableHeader>
-              <TableHeader style={{ width: "13%" }}>Project Code</TableHeader>
-              <TableHeader style={{ width: "15%" }}>Secret Key</TableHeader>
-              <TableHeader style={{ width: "10%", whiteSpace: "nowrap" }}>Channels</TableHeader>
-              <TableHeader style={{ width: "9%" }}>Status</TableHeader>
-              <TableHeader style={{ width: "19%" }}>Description</TableHeader>
-              <TableHeader style={{ width: "9%", whiteSpace: "nowrap" }}>Created Date</TableHeader>
-              <TableHeader style={{ width: "5%", textAlign: "right" }}>Actions</TableHeader>
+              <TableCell colSpan={8} style={{ textAlign: "center", padding: "3rem" }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
+                  <RefreshCw size={24} className="animate-spin" color="var(--primary)" />
+                  <span style={{ fontSize: "0.9rem", color: "var(--text-secondary)" }}>
+                    Querying projects from organization service...
+                  </span>
+                </div>
+              </TableCell>
             </TableRow>
-          </TableHead>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={8} style={{ textAlign: "center", padding: "3rem" }}>
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
-                    <RefreshCw size={24} className="animate-spin" color="var(--primary)" />
-                    <span style={{ fontSize: "0.9rem", color: "var(--text-secondary)" }}>
-                      Querying projects from organization service...
-                    </span>
+          ) : filteredProjects.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={8} style={{ textAlign: "center", padding: "3.5rem 1rem" }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.85rem", maxWidth: "420px", margin: "0 auto" }}>
+                  <div
+                    style={{
+                      width: "64px",
+                      height: "64px",
+                      borderRadius: "20px",
+                      background: "linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(124, 58, 237, 0.2) 100%)",
+                      border: "1px solid rgba(99, 102, 241, 0.35)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "var(--primary-light)",
+                      boxShadow: "0 0 24px rgba(99, 102, 241, 0.2)",
+                    }}
+                  >
+                    <Layers size={30} />
                   </div>
-                </TableCell>
-              </TableRow>
-            ) : filteredProjects.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} style={{ textAlign: "center", padding: "3.5rem 1rem" }}>
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.85rem", maxWidth: "420px", margin: "0 auto" }}>
-                    <div
-                      style={{
-                        width: "64px",
-                        height: "64px",
-                        borderRadius: "20px",
-                        background: "linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(124, 58, 237, 0.2) 100%)",
-                        border: "1px solid rgba(99, 102, 241, 0.35)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "var(--primary-light)",
-                        boxShadow: "0 0 24px rgba(99, 102, 241, 0.2)",
-                      }}
+                  <h4 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>No Projects Found</h4>
+                  <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", margin: 0, lineHeight: 1.45 }}>
+                    {searchQuery
+                      ? "No projects match your active search and filter criteria."
+                      : "No projects have been provisioned under organization yet."}
+                  </p>
+                  {!searchQuery && (
+                    <button
+                      type="button"
+                      onClick={handleOpenCreate}
+                      className="create-first-project-btn"
+                      style={{ marginTop: "0.75rem" }}
+                      title="Provision a new project in your organization"
                     >
-                      <Layers size={30} />
+                      <Plus size={18} className="btn-plus-icon" />
+                      <span>Create Your First Project</span>
+                      <Sparkles size={16} className="btn-sparkle-icon" />
+                    </button>
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          ) : (
+            filteredProjects.map((project, index) => {
+              const projectKey = project.code || `project-${index}`;
+              const isSecretRevealed = !!revealedSecrets[projectKey];
+              const secretValue = project.secretKey || "—";
+
+              return (
+                <TableRow key={projectKey}>
+                  {/* Project Name & Contact Email */}
+                  <TableCell>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                      <span style={{ fontWeight: 700, color: "var(--text-main)", fontSize: "0.925rem" }}>
+                        {project.name || "Untitled Project"}
+                      </span>
+                      {project.email ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                          {/* <Mail size={12} color="var(--primary-light)" style={{ flexShrink: 0 }} /> */}
+                          <span style={{ wordBreak: "break-all" }}>{project.email}</span>
+                        </div>
+                      ) : null}
                     </div>
-                    <h4 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>No Projects Found</h4>
-                    <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", margin: 0, lineHeight: 1.45 }}>
-                      {searchQuery
-                        ? "No projects match your active search and filter criteria."
-                        : "No projects have been provisioned under organization yet."}
-                    </p>
-                    {!searchQuery && (
-                      <button
-                        type="button"
-                        onClick={handleOpenCreate}
-                        className="create-first-project-btn"
-                        style={{ marginTop: "0.75rem" }}
-                        title="Provision a new project in your organization"
-                      >
-                        <Plus size={18} className="btn-plus-icon" />
-                        <span>Create Your First Project</span>
-                        <Sparkles size={16} className="btn-sparkle-icon" />
-                      </button>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredProjects.map((project, index) => {
-                const projectKey = project.code || `project-${index}`;
-                const isSecretRevealed = !!revealedSecrets[projectKey];
-                const secretValue = project.secretKey || "—";
+                  </TableCell>
 
-                return (
-                  <TableRow key={projectKey}>
-                    {/* Project Name & Contact Email */}
-                    <TableCell>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                        <span style={{ fontWeight: 700, color: "var(--text-main)", fontSize: "0.925rem" }}>
-                          {project.name || "Untitled Project"}
-                        </span>
-                        {project.email ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                            {/* <Mail size={12} color="var(--primary-light)" style={{ flexShrink: 0 }} /> */}
-                            <span style={{ wordBreak: "break-all" }}>{project.email}</span>
-                          </div>
-                        ) : null}
-                      </div>
-                    </TableCell>
-
-                    {/* Project Code */}
-                    <TableCell>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", whiteSpace: "nowrap" }}>
-                        <code
-                          style={{
-                            fontFamily: "var(--font-mono)",
-                            fontSize: "0.75rem",
-                            padding: "0.15rem 0.45rem",
-                            borderRadius: "var(--radius-sm)",
-                            backgroundColor: "rgba(255, 255, 255, 0.05)",
-                            color: "var(--accent-cyan)",
-                            border: "1px solid var(--border-subtle)",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {project.code || "—"}
-                        </code>
-                        {project.code ? (
-                          <button
-                            type="button"
-                            onClick={() => copy(project.code, `code-${project.code}`)}
-                            title="Copy project code"
-                            className="btn-action-icon"
-                            style={{ padding: "3px 5px" }}
-                          >
-                            {isCopied(`code-${project.code}`) ? (
-                              <Check size={12} color="var(--accent-emerald)" />
-                            ) : (
-                              <Copy size={12} />
-                            )}
-                          </button>
-                        ) : null}
-                      </div>
-                    </TableCell>
-
-                    {/* Secret Key with Reveal & Copy */}
-                    <TableCell>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <code
-                          style={{
-                            fontFamily: "var(--font-mono)",
-                            fontSize: "0.8rem",
-                            padding: "0.2rem 0.5rem",
-                            borderRadius: "var(--radius-sm)",
-                            backgroundColor: "rgba(0, 0, 0, 0.35)",
-                            border: "1px solid var(--border-subtle)",
-                            color: isSecretRevealed ? "var(--accent-emerald)" : "var(--text-muted)",
-                            maxWidth: "160px",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {isSecretRevealed ? secretValue : "••••••••••••••••••••"}
-                        </code>
-                        {project.secretKey ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => toggleSecretVisibility(projectKey)}
-                              title={isSecretRevealed ? "Hide secret key" : "Reveal secret key"}
-                              className="btn-action-icon"
-                              style={{ padding: "5px" }}
-                            >
-                              {isSecretRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => copy(secretValue, `secret-${projectKey}`)}
-                              title="Copy secret key to clipboard"
-                              className="btn-action-icon"
-                              style={{ padding: "5px" }}
-                            >
-                              {isCopied(`secret-${projectKey}`) ? (
-                                <Check size={14} color="var(--accent-emerald)" />
-                              ) : (
-                                <Copy size={14} />
-                              )}
-                            </button>
-                          </>
-                        ) : (
-                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>None</span>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    {/* Distribution Channels */}
-                    <TableCell style={{ whiteSpace: "nowrap" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                        {project.channels && project.channels.length > 0 ? (
-                          project.channels.map((ch) => {
-                            const upper = ch.toUpperCase();
-                            const meta = PROJECT_CHANNELS.find((c) => c.id === upper);
-                            const IconComponent = meta?.icon;
-                            return (
-                              <span
-                                key={ch}
-                                title={meta?.label || ch}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  width: "24px",
-                                  height: "24px",
-                                  borderRadius: "6px",
-                                  backgroundColor: meta?.bg || "rgba(255, 255, 255, 0.04)",
-                                  border: `1px solid ${meta?.border || "var(--border-subtle)"}`,
-                                  color: meta?.color || "var(--text-secondary)",
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {IconComponent && <IconComponent size={13} color={meta?.color} />}
-                              </span>
-                            );
-                          })
-                        ) : (
-                          <span style={{ fontSize: "0.85rem", color: "var(--text-muted)", paddingLeft: "0.2rem" }}>
-                            —
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    {/* Status */}
-                    <TableCell>{getStatusBadge(project.status)}</TableCell>
-
-                    {/* Description */}
-                    <TableCell>
-                      <span
+                  {/* Project Code */}
+                  <TableCell>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", whiteSpace: "nowrap" }}>
+                      <code
                         style={{
-                          fontSize: "0.825rem",
-                          color: project.description ? "var(--text-secondary)" : "var(--text-muted)",
-                          fontStyle: project.description ? "normal" : "italic",
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden",
+                          fontFamily: "var(--font-mono)",
+                          fontSize: "0.75rem",
+                          padding: "0.15rem 0.45rem",
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "rgba(255, 255, 255, 0.05)",
+                          color: "var(--accent-cyan)",
+                          border: "1px solid var(--border-subtle)",
+                          fontWeight: 600,
                         }}
                       >
-                        {project.description || "No description provided"}
-                      </span>
-                    </TableCell>
+                        {project.code || "—"}
+                      </code>
+                      {project.code ? (
+                        <button
+                          type="button"
+                          onClick={() => copy(project.code, `code-${project.code}`)}
+                          title="Copy project code"
+                          className="btn-action-icon"
+                          style={{ padding: "3px 5px" }}
+                        >
+                          {isCopied(`code-${project.code}`) ? (
+                            <Check size={12} color="var(--accent-emerald)" />
+                          ) : (
+                            <Copy size={12} />
+                          )}
+                        </button>
+                      ) : null}
+                    </div>
+                  </TableCell>
 
-                    {/* Created Date */}
-                    <TableCell style={{ whiteSpace: "nowrap" }}>
-                      <div
+                  {/* Secret Key with Reveal & Copy */}
+                  <TableCell>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <code
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.4rem",
-                          fontSize: "0.825rem",
-                          color: "var(--text-secondary)",
+                          fontFamily: "var(--font-mono)",
+                          fontSize: "0.8rem",
+                          padding: "0.2rem 0.5rem",
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "rgba(0, 0, 0, 0.35)",
+                          border: "1px solid var(--border-subtle)",
+                          color: isSecretRevealed ? "var(--accent-emerald)" : "var(--text-muted)",
+                          maxWidth: "160px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        <Calendar size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-                        <span style={{ whiteSpace: "nowrap" }}>{formatDate(project.createdAt)}</span>
-                      </div>
-                    </TableCell>
+                        {isSecretRevealed ? secretValue : "••••••••••••••••••••"}
+                      </code>
+                      {project.secretKey ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => toggleSecretVisibility(projectKey)}
+                            title={isSecretRevealed ? "Hide secret key" : "Reveal secret key"}
+                            className="btn-action-icon"
+                            style={{ padding: "5px" }}
+                          >
+                            {isSecretRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copy(secretValue, `secret-${projectKey}`)}
+                            title="Copy secret key to clipboard"
+                            className="btn-action-icon"
+                            style={{ padding: "5px" }}
+                          >
+                            {isCopied(`secret-${projectKey}`) ? (
+                              <Check size={14} color="var(--accent-emerald)" />
+                            ) : (
+                              <Copy size={14} />
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>None</span>
+                      )}
+                    </div>
+                  </TableCell>
 
-                    {/* Actions */}
-                    <TableCell style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-                        <Link
-                          href={`/dashboard/simulator?secretKey=${encodeURIComponent(project.secretKey || "")}&projectCode=${encodeURIComponent(project.code)}`}
-                          title="Test OTP with this project's secret key"
-                          className="btn-action-icon"
-                          style={{ color: "var(--primary)" }}
-                        >
-                          <Zap size={14} />
-                        </Link>
+                  {/* Distribution Channels */}
+                  <TableCell style={{ whiteSpace: "nowrap" }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                      {project.channels && project.channels.length > 0 ? (
+                        project.channels.map((ch) => {
+                          const upper = ch.toUpperCase();
+                          const meta = PROJECT_CHANNELS.find((c) => c.id === upper);
+                          const IconComponent = meta?.icon;
+                          return (
+                            <span
+                              key={ch}
+                              title={meta?.label || ch}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "24px",
+                                height: "24px",
+                                borderRadius: "6px",
+                                backgroundColor: meta?.bg || "rgba(255, 255, 255, 0.04)",
+                                border: `1px solid ${meta?.border || "var(--border-subtle)"}`,
+                                color: meta?.color || "var(--text-secondary)",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {IconComponent && <IconComponent size={13} color={meta?.color} />}
+                            </span>
+                          );
+                        })
+                      ) : (
+                        <span style={{ fontSize: "0.85rem", color: "var(--text-muted)", paddingLeft: "0.2rem" }}>
+                          —
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingProject(project);
-                            setEditForm({
-                              name: project.name,
-                              description: project.description || "",
-                              status: project.status || "Active",
-                              channels: project.channels ? [...project.channels] : [],
-                            });
-                            setIsEditOpen(true);
-                          }}
-                          title="Edit project"
-                          className="btn-action-icon"
-                        >
-                          <Edit2 size={14} />
-                        </button>
+                  {/* Status */}
+                  <TableCell>{getStatusBadge(project.status)}</TableCell>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeletingProject(project);
-                            setIsDeleteOpen(true);
-                          }}
-                          title="Delete project"
-                          className="btn-action-icon-danger"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+                  {/* Description */}
+                  <TableCell>
+                    <span
+                      style={{
+                        fontSize: "0.825rem",
+                        color: project.description ? "var(--text-secondary)" : "var(--text-muted)",
+                        fontStyle: project.description ? "normal" : "italic",
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {project.description || "No description provided"}
+                    </span>
+                  </TableCell>
 
-      {/* CREATE PROJECT MODAL */}
-      <Modal
-        isOpen={isCreateOpen}
-        onClose={() => !isSubmittingCreate && setIsCreateOpen(false)}
-        title="Provision New Project"
-        maxWidth="500px"
-      >
-        <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Project Name *
-            </label>
-            <Input
-              required
-              placeholder="e.g. Mobile Banking App, Checkout Service"
-              value={createForm.name}
-              onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-              leftIcon={<FolderKanban size={16} />}
-            />
-          </div>
+                  {/* Created Date */}
+                  <TableCell style={{ whiteSpace: "nowrap" }}>
+                    <div
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        fontSize: "0.825rem",
+                        color: "var(--text-secondary)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <Calendar size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                      <span style={{ whiteSpace: "nowrap" }}>{formatDate(project.createdAt)}</span>
+                    </div>
+                  </TableCell>
 
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Project Admin Email *
-            </label>
-            <Input
-              required
-              type="email"
-              placeholder="e.g. project-admin@company.com"
-              value={createForm.email}
-              onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-              leftIcon={<Mail size={16} />}
-            />
-          </div>
+                  {/* Actions */}
+                  <TableCell style={{ textAlign: "right" }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                      <Link
+                        href={`/dashboard/simulator?secretKey=${encodeURIComponent(project.secretKey || "")}&projectCode=${encodeURIComponent(project.code)}`}
+                        title="Test OTP with this project's secret key"
+                        className="btn-action-icon"
+                        style={{ color: "var(--primary)" }}
+                      >
+                        <Zap size={14} />
+                      </Link>
 
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Project Password *
-            </label>
-            <Input
-              required
-              type="password"
-              placeholder="Create secure project password"
-              value={createForm.password}
-              onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
-              leftIcon={<Lock size={16} />}
-            />
-          </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProject(project);
+                          setEditForm({
+                            name: project.name,
+                            description: project.description || "",
+                            status: project.status || "Active",
+                            channels: project.channels ? [...project.channels] : [],
+                          });
+                          setIsEditOpen(true);
+                        }}
+                        title="Edit project"
+                        className="btn-action-icon"
+                      >
+                        <Edit2 size={14} />
+                      </button>
 
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Description
-            </label>
-            <textarea
-              placeholder="Brief details about what this project or microservice does..."
-              value={createForm.description}
-              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-              rows={2}
-              style={{
-                width: "100%",
-                padding: "0.6rem 0.75rem",
-                borderRadius: "var(--radius-md)",
-                backgroundColor: "var(--bg-app)",
-                border: "1px solid var(--border-medium)",
-                color: "var(--text-main)",
-                fontSize: "0.85rem",
-                fontFamily: "var(--font-sans)",
-                outline: "none",
-                resize: "vertical",
-              }}
-            />
-          </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeletingProject(project);
+                          setIsDeleteOpen(true);
+                        }}
+                        title="Delete project"
+                        className="btn-action-icon-danger"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })
+          )}
+        </TableBody>
+      </Table>
+    </TableContainer>
 
-          {/* Minimal Distribution Channels Selector */}
-          <DistributionChannelSelector
-            selectedChannels={createForm.channels || []}
-            onChange={(channels) => setCreateForm({ ...createForm, channels })}
+    {/* CREATE PROJECT MODAL */}
+    <Modal
+      isOpen={isCreateOpen}
+      onClose={() => !isSubmittingCreate && setIsCreateOpen(false)}
+      title="Provision New Project"
+      maxWidth="500px"
+    >
+      <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Project Name *
+          </label>
+          <Input
+            required
+            placeholder="e.g. Mobile Banking App, Checkout Service"
+            value={createForm.name}
+            onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+            leftIcon={<FolderKanban size={16} />}
           />
+        </div>
 
-          {/* <div>
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Project Admin Email *
+          </label>
+          <Input
+            required
+            type="email"
+            placeholder="e.g. project-admin@company.com"
+            value={createForm.email}
+            onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+            leftIcon={<Mail size={16} />}
+          />
+        </div>
+
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Project Password *
+          </label>
+          <Input
+            required
+            type="password"
+            placeholder="Create secure project password"
+            value={createForm.password}
+            onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+            leftIcon={<Lock size={16} />}
+          />
+        </div>
+
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Description
+          </label>
+          <textarea
+            placeholder="Brief details about what this project or microservice does..."
+            value={createForm.description}
+            onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+            rows={2}
+            style={{
+              width: "100%",
+              padding: "0.6rem 0.75rem",
+              borderRadius: "var(--radius-md)",
+              backgroundColor: "var(--bg-app)",
+              border: "1px solid var(--border-medium)",
+              color: "var(--text-main)",
+              fontSize: "0.85rem",
+              fontFamily: "var(--font-sans)",
+              outline: "none",
+              resize: "vertical",
+            }}
+          />
+        </div>
+
+        {/* Minimal Distribution Channels Selector */}
+        <DistributionChannelSelector
+          selectedChannels={createForm.channels || []}
+          onChange={(channels) => setCreateForm({ ...createForm, channels })}
+        />
+
+        {/* <div>
             <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.5rem", display: "block" }}>
               Initial Status
             </label>
@@ -974,152 +990,152 @@ export function ProjectList({
             </select>
           </div> */}
 
-          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsCreateOpen(false)}
-              disabled={isSubmittingCreate}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={isSubmittingCreate}
-              leftIcon={<Plus size={16} />}
-            >
-              Create Project
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsCreateOpen(false)}
+            disabled={isSubmittingCreate}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={isSubmittingCreate}
+            leftIcon={<Plus size={16} />}
+          >
+            Create Project
+          </Button>
+        </div>
+      </form>
+    </Modal>
 
-      {/* EDIT PROJECT MODAL */}
-      <Modal
-        isOpen={isEditOpen}
-        onClose={() => !isSubmittingEdit && setIsEditOpen(false)}
-        title={`Edit Project: ${editingProject?.name || ""}`}
-        maxWidth="500px"
-      >
-        <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Project Code
-            </label>
-            <Input
-              disabled
-              value={editingProject?.code || ""}
-              style={{ opacity: 0.6, cursor: "not-allowed", fontFamily: "var(--font-mono)" }}
-            />
-          </div>
-
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Project Name *
-            </label>
-            <Input
-              required
-              value={editForm.name || ""}
-              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Description
-            </label>
-            <textarea
-              value={editForm.description || ""}
-              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-              rows={2}
-              style={{
-                width: "100%",
-                padding: "0.6rem 0.75rem",
-                borderRadius: "var(--radius-md)",
-                backgroundColor: "var(--bg-app)",
-                border: "1px solid var(--border-medium)",
-                color: "var(--text-main)",
-                fontSize: "0.85rem",
-                fontFamily: "var(--font-sans)",
-                outline: "none",
-                resize: "vertical",
-              }}
-            />
-          </div>
-
-          <div>
-            <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
-              Status
-            </label>
-            <select
-              value={editForm.status || "Active"}
-              onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-              style={{
-                width: "100%",
-                height: "38px",
-                padding: "0 0.75rem",
-                borderRadius: "var(--radius-md)",
-                backgroundColor: "var(--bg-app)",
-                border: "1px solid var(--border-medium)",
-                color: "var(--text-main)",
-                fontSize: "0.85rem",
-                fontFamily: "var(--font-sans)",
-                outline: "none",
-              }}
-            >
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-              <option value="Suspended">Suspended</option>
-            </select>
-          </div>
-
-          {/* Minimal Distribution Channels Selector */}
-          <DistributionChannelSelector
-            selectedChannels={editForm.channels || []}
-            onChange={(channels) => setEditForm({ ...editForm, channels })}
+    {/* EDIT PROJECT MODAL */}
+    <Modal
+      isOpen={isEditOpen}
+      onClose={() => !isSubmittingEdit && setIsEditOpen(false)}
+      title={`Edit Project: ${editingProject?.name || ""}`}
+      maxWidth="500px"
+    >
+      <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Project Code
+          </label>
+          <Input
+            disabled
+            value={editingProject?.code || ""}
+            style={{ opacity: 0.6, cursor: "not-allowed", fontFamily: "var(--font-mono)" }}
           />
+        </div>
 
-          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsEditOpen(false)}
-              disabled={isSubmittingEdit}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={isSubmittingEdit}
-            >
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Project Name *
+          </label>
+          <Input
+            required
+            value={editForm.name || ""}
+            onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+          />
+        </div>
 
-      {/* DELETE CONFIRMATION MODAL */}
-      <ConfirmDialog
-        isOpen={isDeleteOpen}
-        onClose={() => !isSubmittingDelete && setIsDeleteOpen(false)}
-        onConfirm={handleDeleteSubmit}
-        title={`Delete Project: ${deletingProject?.name || ""}`}
-        description={
-          <span>
-            Are you sure you want to permanently delete project{" "}
-            <code style={{ color: "var(--accent-rose)", fontFamily: "var(--font-mono)" }}>
-              {deletingProject?.code}
-            </code>? This action is irreversible and will revoke its secret key immediately.
-          </span>
-        }
-        confirmLabel="Delete Project"
-        cancelLabel="Cancel"
-        variant="danger"
-        icon="danger"
-        isLoading={isSubmittingDelete}
-      />
-    </div>
-  );
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Description
+          </label>
+          <textarea
+            value={editForm.description || ""}
+            onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+            rows={2}
+            style={{
+              width: "100%",
+              padding: "0.6rem 0.75rem",
+              borderRadius: "var(--radius-md)",
+              backgroundColor: "var(--bg-app)",
+              border: "1px solid var(--border-medium)",
+              color: "var(--text-main)",
+              fontSize: "0.85rem",
+              fontFamily: "var(--font-sans)",
+              outline: "none",
+              resize: "vertical",
+            }}
+          />
+        </div>
+
+        <div>
+          <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
+            Status
+          </label>
+          <select
+            value={editForm.status || "Active"}
+            onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+            style={{
+              width: "100%",
+              height: "38px",
+              padding: "0 0.75rem",
+              borderRadius: "var(--radius-md)",
+              backgroundColor: "var(--bg-app)",
+              border: "1px solid var(--border-medium)",
+              color: "var(--text-main)",
+              fontSize: "0.85rem",
+              fontFamily: "var(--font-sans)",
+              outline: "none",
+            }}
+          >
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Suspended">Suspended</option>
+          </select>
+        </div>
+
+        {/* Minimal Distribution Channels Selector */}
+        <DistributionChannelSelector
+          selectedChannels={editForm.channels || []}
+          onChange={(channels) => setEditForm({ ...editForm, channels })}
+        />
+
+        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsEditOpen(false)}
+            disabled={isSubmittingEdit}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={isSubmittingEdit}
+          >
+            Save Changes
+          </Button>
+        </div>
+      </form>
+    </Modal>
+
+    {/* DELETE CONFIRMATION MODAL */}
+    <ConfirmDialog
+      isOpen={isDeleteOpen}
+      onClose={() => !isSubmittingDelete && setIsDeleteOpen(false)}
+      onConfirm={handleDeleteSubmit}
+      title={`Delete Project: ${deletingProject?.name || ""}`}
+      description={
+        <span>
+          Are you sure you want to permanently delete project{" "}
+          <code style={{ color: "var(--accent-rose)", fontFamily: "var(--font-mono)" }}>
+            {deletingProject?.code}
+          </code>? This action is irreversible and will revoke its secret key immediately.
+        </span>
+      }
+      confirmLabel="Delete Project"
+      cancelLabel="Cancel"
+      variant="danger"
+      icon="danger"
+      isLoading={isSubmittingDelete}
+    />
+  </div>
+);
 }
