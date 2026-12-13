@@ -202,7 +202,7 @@ export function ApiKeyList({
             </Button>
           </div>
         ) : (
-          <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+          <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             <Input
               label="Key Identifier / Service Name"
               placeholder="e.g. Mobile App Auth Service"
@@ -225,7 +225,7 @@ export function ApiKeyList({
               </select>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.25rem" }}>
               <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>
                 Cancel
               </Button>

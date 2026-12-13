@@ -37,13 +37,15 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "1rem",
+        padding: "1.25rem",
         backgroundColor: "rgba(0, 0, 0, 0.75)",
         backdropFilter: "blur(8px)",
       }}
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         style={{
           width: "100%",
           maxWidth,
@@ -64,12 +66,13 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: "0.75rem",
             padding: "1rem 1.25rem",
             borderBottom: "1px solid var(--border-subtle)",
             flexShrink: 0,
           }}
         >
-          <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-main)" }}>
+          <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, lineHeight: 1.35, color: "var(--text-main)" }}>
             {title}
           </h3>
           <button
@@ -81,7 +84,7 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "520px" }: 
           </button>
         </div>
 
-        <div style={{ padding: "0.5rem 0", overflowY: "auto", flex: 1 }}>{children}</div>
+        <div style={{ padding: "1.25rem", overflowY: "auto", flex: 1 }}>{children}</div>
       </div>
     </div>
   );

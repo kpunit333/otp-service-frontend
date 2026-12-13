@@ -13,13 +13,13 @@ export function ToastContainer() {
     <div
       style={{
         position: "fixed",
-        bottom: "1.5rem",
-        right: "1.5rem",
+        bottom: "1.25rem",
+        right: "1.25rem",
         zIndex: 9999,
         display: "flex",
         flexDirection: "column",
         gap: "0.75rem",
-        maxWidth: "380px",
+        maxWidth: "min(380px, calc(100vw - 2.5rem))",
         width: "100%",
         pointerEvents: "none",
       }}

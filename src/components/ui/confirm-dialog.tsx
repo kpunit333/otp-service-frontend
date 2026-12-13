@@ -34,15 +34,11 @@ export function ConfirmDialog({
   return (
     <Modal isOpen={isOpen} onClose={() => !isLoading && onClose()} title={title} maxWidth={maxWidth}>
       <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.85rem" }}>
-          <div>
-            <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>
-              {description}
-            </div>
-          </div>
+        <div style={{ fontSize: "0.875rem", lineHeight: 1.55, color: "var(--text-secondary)" }}>
+          {description}
         </div>
 
-        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem", padding: "0.5rem 0rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
           <Button
             type="button"
             variant="outline"

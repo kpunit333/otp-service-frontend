@@ -893,7 +893,7 @@ return (
       title="Provision New Project"
       maxWidth="500px"
     >
-      <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
+      <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         <div>
           <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
             Project Name *
@@ -990,7 +990,7 @@ return (
             </select>
           </div> */}
 
-        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
+        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
           <Button
             type="button"
             variant="outline"
@@ -1018,7 +1018,7 @@ return (
       title={`Edit Project: ${editingProject?.name || ""}`}
       maxWidth="500px"
     >
-      <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.9rem", padding: "1rem 1.25rem" }}>
+      <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         <div>
           <label style={{ fontSize: "0.825rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "0.35rem", display: "block" }}>
             Project Code
@@ -1096,7 +1096,7 @@ return (
           onChange={(channels) => setEditForm({ ...editForm, channels })}
         />
 
-        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
+        <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
           <Button
             type="button"
             variant="outline"

@@ -609,7 +609,7 @@ export function PurposeList({
         title="Create New Purpose"
         maxWidth="540px"
       >
-        <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
+        <form onSubmit={handleCreateSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
             <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "0.4rem" }}>
               Purpose Name <span style={{ color: "var(--status-error)" }}>*</span>
@@ -660,7 +660,7 @@ export function PurposeList({
           /> */}
 
           {/* Modal Actions */}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.25rem" }}>
             <Button
               type="button"
               variant="outline"
@@ -687,7 +687,7 @@ export function PurposeList({
         title={editingPurpose ? `Edit Purpose: ${editingPurpose.name}` : "Edit Purpose"}
         maxWidth="540px"
       >
-        <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
+        <form onSubmit={handleEditSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
             <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "0.4rem" }}>
               Purpose Name <span style={{ color: "var(--status-error)" }}>*</span>
@@ -731,7 +731,7 @@ export function PurposeList({
             disabled={isSubmittingEdit}
           /> */}
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.25rem" }}>
             <Button
               type="button"
               variant="outline"
@@ -834,7 +834,7 @@ export function PurposeList({
               </div>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.25rem" }}>
               <Button variant="secondary" onClick={() => setViewingPurpose(null)}>
                 Close
               </Button>
