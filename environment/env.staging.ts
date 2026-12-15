@@ -1,11 +1,11 @@
 import { AppEnv } from "./env.base";
 
 export const env: AppEnv = {
-  appName: "Orion Security (Staging)",
+  appName: "Orion Security",
   appDescription: "Enterprise OTP & Verification Delivery Platform [Staging Preview]",
-  appUrl: "https://staging.otpshield.io",
+  appUrl: "https://springboot-microservices.vercel.app",
   appEnv: "staging",
-  apiBaseUrl: "http://localhost:6000",
+  apiBaseUrl: "https://springboot-microservices.vercel.app/",
   isMockEnabled: false,
   otpExpirySeconds: 300,
   otpCodeLength: 6,
