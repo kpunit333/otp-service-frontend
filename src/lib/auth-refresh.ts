@@ -5,6 +5,7 @@ import { ROUTES } from "@/constants/routes";
 import { STORAGE_KEYS } from "@/constants/storage";
 import { ApiError } from "@/lib/api-error";
 import { resolveBackendUrl } from "@/lib/backend-url";
+import { storageService } from "@/lib/storage-service";
 import {
   decodeUserFromToken,
   extractTokenFields,
@@ -87,26 +88,15 @@ function readBrowserCookie(key: string): string | null {
 
 export function getStoredAccessToken(): string | null {
   if (typeof window === "undefined") return null;
-  try {
-    return (
-      normalizeTokenString(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) ||
-      normalizeTokenString(readBrowserCookie(STORAGE_KEYS.AUTH_TOKEN))
-    );
-  } catch {
-    return normalizeTokenString(readBrowserCookie(STORAGE_KEYS.AUTH_TOKEN));
-  }
+  return normalizeTokenString(readBrowserCookie(STORAGE_KEYS.AUTH_TOKEN));
 }
 
 export function getStoredRefreshToken(): string | null {
   if (typeof window === "undefined") return null;
-  try {
-    return (
-      normalizeTokenString(localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN)) ||
-      normalizeTokenString(readBrowserCookie(STORAGE_KEYS.REFRESH_TOKEN))
-    );
-  } catch {
-    return normalizeTokenString(readBrowserCookie(STORAGE_KEYS.REFRESH_TOKEN));
-  }
+  return (
+    normalizeTokenString(storageService.getItem(STORAGE_KEYS.REFRESH_TOKEN)) ||
+    normalizeTokenString(readBrowserCookie(STORAGE_KEYS.REFRESH_TOKEN))
+  );
 }
 
 export function hasStoredAuthTokens(): boolean {
@@ -125,47 +115,31 @@ export function isValidRedirectTarget(path: string | null | undefined): path is 
 
 export function setLastVisitedPath(path: string): void {
   if (typeof window === "undefined" || !isValidRedirectTarget(path)) return;
-  try {
-    localStorage.setItem(STORAGE_KEYS.LAST_VISITED_PATH, path);
-  } catch {
-    // Ignore storage errors
-  }
+  storageService.setItem(STORAGE_KEYS.LAST_VISITED_PATH, path);
   setAuthCookie(STORAGE_KEYS.LAST_VISITED_PATH, path, ONE_WEEK_SECONDS);
 }
 
 export function getLastVisitedPath(fallback: string = ROUTES.DASHBOARD): string {
   if (typeof window === "undefined") return fallback;
-  try {
-    const fromStorage = localStorage.getItem(STORAGE_KEYS.LAST_VISITED_PATH);
-    if (isValidRedirectTarget(fromStorage)) return fromStorage;
-    const fromCookie = readBrowserCookie(STORAGE_KEYS.LAST_VISITED_PATH);
-    if (isValidRedirectTarget(fromCookie)) return fromCookie;
-  } catch {
-    // Ignore storage errors
-  }
+  const fromStorage = storageService.getItem(STORAGE_KEYS.LAST_VISITED_PATH);
+  if (isValidRedirectTarget(fromStorage)) return fromStorage;
+  const fromCookie = readBrowserCookie(STORAGE_KEYS.LAST_VISITED_PATH);
+  if (isValidRedirectTarget(fromCookie)) return fromCookie;
   return fallback;
 }
 
 export function ensureSessionRetentionWindow(): void {
   if (typeof window === "undefined") return;
   const nextExpiry = String(Date.now() + ONE_WEEK_MS);
-  try {
-    const existing = Number(localStorage.getItem(STORAGE_KEYS.SESSION_EXPIRES_AT) || "0");
-    if (!Number.isFinite(existing) || existing <= Date.now()) {
-      localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, nextExpiry);
-    }
-  } catch {
-    // Ignore storage errors
+  const existing = Number(storageService.getItem(STORAGE_KEYS.SESSION_EXPIRES_AT) || "0");
+  if (!Number.isFinite(existing) || existing <= Date.now()) {
+    storageService.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, nextExpiry);
   }
 }
 
 export function clearStoredRefreshToken(): void {
   if (typeof window !== "undefined") {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
-    } catch {
-      // Ignore storage errors
-    }
+    storageService.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
   }
   clearAuthCookie(STORAGE_KEYS.REFRESH_TOKEN);
 }
@@ -174,18 +148,13 @@ export function setStoredAuthTokens(accessToken?: string | null, refreshToken?: 
   const expiresAt = String(Date.now() + ONE_WEEK_MS);
 
   if (typeof window !== "undefined") {
-    try {
-      if (accessToken) {
-        localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, accessToken);
-      }
-      if (refreshToken) {
-        localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
-      }
-      if (accessToken || refreshToken) {
-        localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, expiresAt);
-      }
-    } catch {
-      // Ignore storage errors
+    // Never store access token in browser storage; ensure any legacy entry is removed
+    storageService.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+    if (refreshToken) {
+      storageService.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
+    }
+    if (accessToken || refreshToken) {
+      storageService.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, expiresAt);
     }
   }
 
@@ -204,14 +173,10 @@ export function clearStoredAuthSession(options: { emitEvent?: boolean } = {}): v
   const { emitEvent = true } = options;
 
   if (typeof window !== "undefined") {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
-      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-      localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
-      localStorage.removeItem(STORAGE_KEYS.SESSION_EXPIRES_AT);
-    } catch {
-      // Ignore storage errors
-    }
+    storageService.removeItem(STORAGE_KEYS.USER_SESSION);
+    storageService.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+    storageService.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+    storageService.removeItem(STORAGE_KEYS.SESSION_EXPIRES_AT);
   }
 
   clearAuthCookie(STORAGE_KEYS.AUTH_TOKEN);
@@ -263,6 +228,16 @@ export async function refreshAccessToken(maxRetries?: number): Promise<string | 
           }
         );
 
+        const responseData = response.data as Record<string, unknown> | null | undefined;
+        if (
+          response.status === 401 ||
+          responseData?.status === 401 ||
+          responseData?.statusCode === 401
+        ) {
+          clearStoredAuthSession({ emitEvent: true });
+          return null;
+        }
+
         const { accessToken, refreshToken: rotatedRefreshToken, isExplicitFailure } =
           extractTokenFields(response.data);
 
@@ -270,8 +245,12 @@ export async function refreshAccessToken(maxRetries?: number): Promise<string | 
           setStoredAuthTokens(accessToken, rotatedRefreshToken);
           return accessToken;
         }
-      } catch {
-        // Retry /api/auth/refresh up to resolvedMaxRetries if failed
+      } catch (err: unknown) {
+        if (isUnauthorizedStatusError(err)) {
+          clearStoredAuthSession({ emitEvent: true });
+          return null;
+        }
+        // Retry /api/auth/refresh up to resolvedMaxRetries on transient non-401 failures
       }
 
       if (attempt <= resolvedMaxRetries) {
@@ -329,6 +308,13 @@ export async function withAuthRefreshRetry<T>(
       !isRefreshEndpointUrl(options.requestUrl);
 
     if (!canRefresh) {
+      if (
+        typeof window !== "undefined" &&
+        isUnauthorizedStatusError(error) &&
+        isRefreshEndpointUrl(options.requestUrl)
+      ) {
+        clearStoredAuthSession({ emitEvent: true });
+      }
       throw error;
     }
 
@@ -356,6 +342,15 @@ export async function handleAuthRefreshRetry(error: unknown): Promise<unknown> {
 
   const axiosError = error as AxiosError;
   const originalRequest = axiosError.config as InternalAuthAxiosRequestConfig | undefined;
+
+  if (
+    axiosError.response?.status === 401 &&
+    isRefreshEndpointUrl(originalRequest?.url) &&
+    typeof window !== "undefined"
+  ) {
+    clearStoredAuthSession({ emitEvent: true });
+    return Promise.reject(error);
+  }
 
   if (
     axiosError.response?.status === 401 &&

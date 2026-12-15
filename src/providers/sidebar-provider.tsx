@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useSyncExternalStore, useCallback } from "react";
+import { storageService } from "@/lib/storage-service";
 
 interface SidebarContextType {
   isCollapsed: boolean;
@@ -34,12 +35,7 @@ function persistSidebarCookie(collapsed: boolean) {
 
 function getClientSnapshot(): SidebarSnapshot {
   if (!clientSnapshot) {
-    let savedCollapsed = false;
-    try {
-      savedCollapsed = localStorage.getItem(STORAGE_KEY) === "true";
-    } catch {
-      savedCollapsed = false;
-    }
+    const savedCollapsed = storageService.getItem(STORAGE_KEY) === "true";
     clientSnapshot = { isCollapsed: savedCollapsed, isMounted: true };
   }
   return clientSnapshot;
@@ -57,11 +53,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
   const setIsCollapsed = useCallback((collapsed: boolean) => {
     persistSidebarCookie(collapsed);
-    try {
-      localStorage.setItem(STORAGE_KEY, String(collapsed));
-    } catch {
-      // Ignore storage errors
-    }
+    storageService.setItem(STORAGE_KEY, String(collapsed));
     clientSnapshot = { isCollapsed: collapsed, isMounted: true };
     emitChange();
   }, []);

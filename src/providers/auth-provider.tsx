@@ -18,6 +18,7 @@ import {
   refreshAccessToken,
   setStoredAuthTokens,
 } from "@/lib/auth-refresh";
+import { storageService } from "@/lib/storage-service";
 
 export type { User };
 
@@ -82,11 +83,7 @@ function parseUserJson(raw: string | null): User | null {
 }
 
 function persistUserSession(userObj: User): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.USER_SESSION, JSON.stringify(userObj));
-  } catch {
-    // Ignore storage errors
-  }
+  storageService.set(STORAGE_KEYS.USER_SESSION, userObj);
   if (typeof document !== "undefined") {
     document.cookie = `${STORAGE_KEYS.USER_SESSION}=${encodeURIComponent(JSON.stringify(userObj))}; path=/; max-age=${ONE_WEEK_SECONDS}; SameSite=Lax`;
   }
@@ -97,7 +94,7 @@ function readUserFromStorage(): User | null {
   const token = getStoredAccessToken();
   const refreshToken = getStoredRefreshToken();
   const storedRaw =
-    (typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEYS.USER_SESSION) : null) ||
+    storageService.getItem(STORAGE_KEYS.USER_SESSION) ||
     readSessionCookie();
 
   const parsedUser =
@@ -146,6 +143,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Sync cookies, 1-week retention, background refresh, and cross-tab storage events
   useEffect(() => {
+    const handleSessionExpired = () => {
+      setClientSnapshot({ user: null, isLoading: false });
+    };
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (
+        event.key === STORAGE_KEYS.REFRESH_TOKEN ||
+        event.key === STORAGE_KEYS.USER_SESSION ||
+        event.key === null
+      ) {
+        if (!hasStoredAuthTokens() && !storageService.getItem(STORAGE_KEYS.USER_SESSION)) {
+          setClientSnapshot({ user: null, isLoading: false });
+        } else {
+          setClientSnapshot({ user: readUserFromStorage(), isLoading: false });
+        }
+      }
+    };
+
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
+    window.addEventListener("storage", handleStorageChange);
+
     const token = getStoredAccessToken();
     const refreshToken = getStoredRefreshToken();
     const currentUser = snapshot.user;
@@ -160,27 +178,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const handleSessionExpired = () => {
-      setClientSnapshot({ user: null, isLoading: false });
-    };
-
-    const handleStorageChange = (event: StorageEvent) => {
-      if (
-        event.key === STORAGE_KEYS.AUTH_TOKEN ||
-        event.key === STORAGE_KEYS.REFRESH_TOKEN ||
-        event.key === STORAGE_KEYS.USER_SESSION ||
-        event.key === null
-      ) {
-        if (!hasStoredAuthTokens() && !localStorage.getItem(STORAGE_KEYS.USER_SESSION)) {
-          setClientSnapshot({ user: null, isLoading: false });
-        } else {
-          setClientSnapshot({ user: readUserFromStorage(), isLoading: false });
-        }
-      }
-    };
-
-    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
-    window.addEventListener("storage", handleStorageChange);
     return () => {
       window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
       window.removeEventListener("storage", handleStorageChange);
