@@ -1,7 +1,7 @@
 import { AppEnv } from "./env.base";
 
 export const env: AppEnv = {
-  appName: "Orion Security (Prod)",
+  appName: "Orion Security",
   appDescription: "Enterprise OTP & Verification Delivery Platform",
   appUrl: "https://otpshield.io",
   appEnv: "production",
